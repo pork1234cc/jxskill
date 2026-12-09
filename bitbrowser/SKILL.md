@@ -9,7 +9,7 @@ description: 在 Python 项目里调用比特浏览器 Local API：分页列出�
 
 ## 接入
 
-1. 复制 `scripts/bitbrowser_api.py` 进项目，文件头注明来源（“复制自 awesome-jxskills/bitbrowser”）。
+1. 复制 `scripts/bitbrowser_api.py` 进项目，文件头注明来源（“复制自 jxskill/bitbrowser”）。
 2. 先读文件开头的“踩坑”：列表接口慢、打开不幂等、关闭是异步的、并发要错开、不能走系统代理、`update_window` 会重置未传字段，调用方式照那里写。
 3. 界面上给使用者看的报错用 `plain_failure`，不直接显示接口返回的原文。
 4. 地址默认 `http://127.0.0.1:54345`，用 `set_base_url` 改；联调界面时设成 `http://127.0.0.1:1`，免得碰到真实的比特浏览器。单元测试在本 Skill 的 `tests/`。

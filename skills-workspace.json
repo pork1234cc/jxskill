@@ -3,6 +3,7 @@
     "xiaohongshu-collector",
     "video-reference-monitor",
     "nine-grid-image-generation",
-    "ai-fixed-proxy"
+    "ai-fixed-proxy",
+    "video-transcript"
   ]
 }

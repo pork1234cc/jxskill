@@ -75,8 +75,8 @@ FFPROBE_PATH=C:\Tools\ffmpeg\bin\ffprobe.exe
 克隆项目：
 
 ```powershell
-git clone https://github.com/pork1234cc/awesome-jxskills.git
-Set-Location awesome-jxskills
+git clone https://github.com/pork1234cc/jxskill.git
+Set-Location jxskill
 Copy-Item -LiteralPath .env.example -Destination .env
 Set-Location video-reference-monitor
 ```
@@ -215,7 +215,7 @@ CLI 使用经过校验的结构化筛选参数。例如，筛选点赞至少 500
 当前目录就是独立 Skill，可从集合仓库中单独安装到支持的 Agent：
 
 ```powershell
-npx skills add pork1234cc/awesome-jxskills --skill video-reference-monitor
+npx skills add pork1234cc/jxskill --skill video-reference-monitor
 ```
 
 也可以克隆仓库后作为本地 Skill 使用。Skill 不依赖特定 Agent 产品。

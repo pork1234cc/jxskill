@@ -1,0 +1,4 @@
+interface:
+  display_name: "三平台口播逐字稿提取"
+  short_description: "提取三平台口播逐字稿，默认写入飞书多维表格并自动创建缺失字段"
+  default_prompt: "使用 $video-transcript 提取这个分享链接中的口播逐字稿，保存 Markdown 并写入飞书多维表格。"
