@@ -11,20 +11,36 @@ const originalRules = [
   'MATCH,Final',
 ];
 
-function load(mode) {
-  const file = mode === 'ss' ? 'extension-ss.js' : 'extension-socks5.js';
-  let script = fs.readFileSync(path.join(assets, file), 'utf8');
-  const values = {
-    REPLACE_WITH_SERVER: 'fixed.example.test',
-    REPLACE_WITH_USERNAME: 'name"\\\n测试',
-    REPLACE_WITH_PASSWORD: 'pw"\\\n测试',
-  };
+const fullValues = {
+  REPLACE_WITH_SERVER: 'fixed.example.test',
+  REPLACE_WITH_PORT: 43210,
+  REPLACE_WITH_CIPHER: 'aes-256-gcm',
+  REPLACE_WITH_USERNAME: 'name"\\\n测试',
+  REPLACE_WITH_PASSWORD: 'pw"\\\n测试',
+};
+
+function templateFile(mode) {
+  return mode === 'ss' ? 'extension-ss.js' : 'extension-socks5.js';
+}
+
+// 按占位符填入参数；values 缺少的占位符保持原样，用于测试漏填。
+function fill(script, values) {
   for (const [placeholder, value] of Object.entries(values)) {
     script = script.replace(`"${placeholder}"`, JSON.stringify(value));
   }
+  return script;
+}
+
+function run(script, file) {
   const context = vm.createContext({});
   vm.runInContext(script, context, { filename: file });
   return context;
+}
+
+function load(mode, values = fullValues) {
+  const file = templateFile(mode);
+  const script = fs.readFileSync(path.join(assets, file), 'utf8');
+  return run(fill(script, values), file);
 }
 
 function baseConfig() {
@@ -79,15 +95,39 @@ for (const mode of ['ss', 'socks5']) {
   });
 
   test(`${mode}: 未填写参数或缺少原规则时停止`, () => {
-    const source = fs.readFileSync(path.join(assets, mode === 'ss' ? 'extension-ss.js' : 'extension-socks5.js'), 'utf8');
+    const source = fs.readFileSync(path.join(assets, templateFile(mode)), 'utf8');
     const context = vm.createContext({});
     vm.runInContext(source, context);
     assert.throws(() => context.main(baseConfig()), /请先填写/);
     assert.throws(() => load(mode).main({}), /rules/);
   });
+
+  test(`${mode}: 端口未填写时停止`, () => {
+    const { REPLACE_WITH_PORT, ...withoutPort } = fullValues;
+    assert.throws(() => load(mode, withoutPort).main(baseConfig()), /请先填写/);
+  });
 }
 
-test('SOCKS5 默认不声称支持 UDP；Shadowsocks 模板按文档启用 UDP', () => {
+test('ss: 加密方法未填写时停止', () => {
+  const { REPLACE_WITH_CIPHER, ...withoutCipher } = fullValues;
+  assert.throws(() => load('ss', withoutCipher).main(baseConfig()), /请先填写/);
+});
+
+test('socks5: 删除用户名和密码两行即为无认证节点', () => {
+  const file = templateFile('socks5');
+  const source = fs.readFileSync(path.join(assets, file), 'utf8');
+  const noAuth = source
+    .split('\n')
+    .filter(line => !/^\s*(username|password):/.test(line))
+    .join('\n');
+  const { REPLACE_WITH_USERNAME, REPLACE_WITH_PASSWORD, ...values } = fullValues;
+  const proxy = run(fill(noAuth, values), file).main(baseConfig()).proxies[1];
+  assert.equal(proxy.type, 'socks5');
+  assert.equal('username' in proxy, false);
+  assert.equal('password' in proxy, false);
+});
+
+test('两种模板默认都不声称支持 UDP', () => {
   assert.equal(load('socks5').main(baseConfig()).proxies[1].udp, false);
-  assert.equal(load('ss').main(baseConfig()).proxies[1].udp, true);
+  assert.equal(load('ss').main(baseConfig()).proxies[1].udp, false);
 });

@@ -5,9 +5,12 @@ const CUSTOM_PROXY = {
   name: PROXY_NAME,
   type: "socks5",
   server: "REPLACE_WITH_SERVER",
-  port: 1080,
+  // 端口填数字，不加引号。
+  port: "REPLACE_WITH_PORT",
+  // 无认证节点：删除 username 和 password 两行。
   username: "REPLACE_WITH_USERNAME",
   password: "REPLACE_WITH_PASSWORD",
+  // 供应商确认支持 UDP 后才改为 true。
   udp: false
 };
 

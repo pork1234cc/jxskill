@@ -5,10 +5,12 @@ const CUSTOM_PROXY = {
   name: PROXY_NAME,
   type: "ss",
   server: "REPLACE_WITH_SERVER",
-  port: 8388,
-  cipher: "chacha20-ietf-poly1305",
+  // 端口填数字，不加引号。
+  port: "REPLACE_WITH_PORT",
+  cipher: "REPLACE_WITH_CIPHER",
   password: "REPLACE_WITH_PASSWORD",
-  udp: true
+  // 确认服务端支持 UDP 后才改为 true。
+  udp: false
 };
 
 // 仅列出需要固定出口的明确 AI 服务域名。
@@ -33,6 +35,8 @@ function main(config) {
     throw new Error("原配置需要包含 rules 数组");
   }
   if (CUSTOM_PROXY.server === "REPLACE_WITH_SERVER" ||
+      CUSTOM_PROXY.cipher === "REPLACE_WITH_CIPHER" ||
+      typeof CUSTOM_PROXY.cipher !== "string" || !CUSTOM_PROXY.cipher ||
       CUSTOM_PROXY.password === "REPLACE_WITH_PASSWORD" ||
       !Number.isInteger(CUSTOM_PROXY.port) ||
       CUSTOM_PROXY.port < 1 || CUSTOM_PROXY.port > 65535) {

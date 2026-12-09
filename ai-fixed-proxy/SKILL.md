@@ -5,14 +5,16 @@ description: 根据用户提供的 VPS Shadowsocks 或静态 SOCKS5 节点参数
 
 # AI 固定出口扩展脚本
 
-用户提供固定代理参数时，输出一份完整的 Clash Verge Rev 扩展脚本。用户指定 Skill 根目录并要求可直接复制使用时，还要把填好参数的完整脚本保存为根目录的 `extension.js`，交付文件路径；不要只在回复中贴代码。除非用户明确要求，不操作本机 Clash、订阅或 VPS。
+用户提供固定代理参数时，输出一份完整的 Clash Verge Rev 扩展脚本。用户要求保存成文件（如“存成文件”“给我一个能直接用的 js 文件”）时，把填好参数的完整脚本写入用户指定的路径；没有指定时写到用户当前工作目录下的 `extension.js`，交付文件路径。不得写进本 Skill 目录；当前工作目录就在本 Skill 目录内时，先问用户存到哪里。除非用户明确要求，不操作本机 Clash、订阅或 VPS。
 
 ## 选择模板
 
-- VPS 已运行 Shadowsocks：读取 [assets/extension-ss.js](assets/extension-ss.js)，填写服务器地址、端口、加密方法和密码。只有服务端支持 UDP 时才保留 `udp: true`。
-- 第三方静态 SOCKS5：读取 [assets/extension-socks5.js](assets/extension-socks5.js)，填写服务器地址、端口、用户名和密码。只有供应商确认支持 UDP 时才把 `udp` 改为 `true`。
+- VPS 已运行 Shadowsocks：读取 [assets/extension-ss.js](assets/extension-ss.js)，填写服务器地址、端口、加密方法和密码。模板默认 `udp: false`，用户确认服务端支持 UDP 时才改为 `true`。
+- 第三方静态 SOCKS5：读取 [assets/extension-socks5.js](assets/extension-socks5.js)，填写服务器地址、端口、用户名和密码；节点无认证时删除 `username` 和 `password` 两行，不要填空字符串。模板默认 `udp: false`，供应商确认支持 UDP 时才改为 `true`。
 
-缺少连接必需参数时询问用户，不猜测密码、端口或加密方法。用户只说“VPS”但没有说明代理协议时，先确认已部署 Shadowsocks；VPS 的 IP 地址本身不是 Clash 代理节点。不要把真实凭据写回 Skill 模板或测试文件；用户明确要求保存成品脚本时，可写入根目录的 `extension.js`，并确保该文件被 Git 忽略，避免误提交凭据。把用户字符串按 JavaScript/JSON 字符串规则转义，避免引号、反斜杠或换行破坏脚本。
+端口替换 `"REPLACE_WITH_PORT"` 时写成不带引号的数字。模板会校验所有占位符都已替换、端口是 1-65535 的整数，漏填时脚本运行会报“请先填写”。
+
+缺少连接必需参数时询问用户，不猜测密码、端口或加密方法。用户只说“VPS”但没有说明代理协议时，先确认已部署 Shadowsocks；VPS 的 IP 地址本身不是 Clash 代理节点。不要把真实凭据写回 Skill 模板、测试文件或 Skill 目录内的任何文件。保存成品脚本后提醒用户：文件含代理密码，不要提交到 Git 或分享。把用户字符串按 JavaScript/JSON 字符串规则转义，避免引号、反斜杠或换行破坏脚本。
 
 ## 生成规则
 
@@ -24,4 +26,4 @@ description: 根据用户提供的 VPS Shadowsocks 或静态 SOCKS5 节点参数
 
 ## 验证与交付
 
-检查输出脚本的语法、必填参数和规则顺序。使用者加载后，应在 Clash 连接记录中分别确认：目标 AI 域名命中固定节点；普通网站仍按原订阅规则走机场节点或直连。`udp: false` 的 SOCKS5 无法保证 AI 的 UDP 请求也走固定出口，应明确告知这一限制；不要伪称所有协议均已固定。仅凭服务器地址固定也不能证明最终出口 IP 固定，需以实际出口验证。
+写成文件后用 `node --check <文件路径>` 检查语法；只在回复中贴代码时，先写入系统临时目录的文件再检查，检查完删除。再核对必填参数和规则顺序。使用者加载后，应在 Clash 连接记录中分别确认：目标 AI 域名命中固定节点；普通网站仍按原订阅规则走机场节点或直连。`udp: false` 时无法保证 AI 的 UDP 请求也走固定出口，应明确告知这一限制；不要伪称所有协议均已固定。仅凭服务器地址固定也不能证明最终出口 IP 固定，需以实际出口验证。
