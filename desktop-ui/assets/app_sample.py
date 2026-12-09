@@ -36,6 +36,7 @@ def main() -> int:
 
     import webview
 
+    # 样板为了自带图标，运行时生成到临时目录；接入项目时换成用 make_icon.py 预先生成、放在项目资源目录的固定 app.ico
     icon = Path(tempfile.gettempdir()) / "desktop_ui_sample.ico"
     make_icon.draw().save(icon, sizes=make_icon.ICO_SIZES)
     try:
@@ -48,6 +49,7 @@ def main() -> int:
                                    min_size=MIN_WINDOW_SIZE, background_color=CANVAS_COLORS[theme])
 
     def on_shown():
+        # Handle 是 .NET IntPtr，hide_caption / set_title_bar_dark 要 int
         hwnd = window.native.Handle.ToInt64()
         with contextlib.suppress(Exception):
             hide_caption(hwnd)

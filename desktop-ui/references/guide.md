@@ -11,16 +11,24 @@ Windows 桌面软件的统一界面方案。以后做桌面软件直接照这里
 | 前端 | 原生 HTML + CSS + JS，不用构建工具、不用框架、不引 CDN，所有文件本地离线可用 |
 | 安全 | 页面 CSP 为 `default-src 'self'`：HTML 里不写 `style="…"`、不写 `<style>` 和内联脚本；动态样式只能由 JS 经 `element.style.xxx` 设置；文本一律用 `textContent` 写入 |
 
+**后端没有样板**：`assets/` 只有样式、预览页和窗口外壳，本地 HTTP 后端（令牌、CSP 响应头、注入 `data-theme` / `data-prefs`、偏好 JSON）要按下面要点在项目里自己实现：
+
+- 监听 `127.0.0.1`、端口取 0 让系统分配；启动时用 `secrets.token_urlsafe()` 生成令牌，窗口打开的地址带上它（如 `/?t=令牌`），页面 JS 之后每个接口请求放进请求头。
+- 除首页和静态文件外，接口请求都比对令牌（`hmac.compare_digest`），不对返回 403；同时校验 `Host` 是 `127.0.0.1:端口`，防 DNS 重绑定。
+- 所有响应带 `Content-Security-Policy: default-src 'self'`，HTML 再加 `X-Content-Type-Options: nosniff`；静态文件只从固定目录读，拒绝 `..` 等越界路径。
+- 返回 `index.html` 时把已存的主题和偏好写进 `<html data-theme="…" data-prefs="…">`（属性值做 HTML 转义，偏好是白名单过滤后的 JSON）。
+- 偏好存数据目录的 JSON 文件：逐项白名单和取值校验，读改写加锁，写入先写临时文件再替换，文件坏了按默认值处理。
+
 ## 文件
 
 都在本 Skill 的 `assets/`。
 
 | 文件 | 用途 |
 |---|---|
-| `tokens.css` | 设计变量（颜色、圆角、阴影、字体），亮色和暗色两套。**风格只由它决定** |
+| `tokens.css` | 设计变量（颜色、圆角、阴影、字体），亮色和暗色两套（暗色写了两段，见“接入步骤”第 3 步）。**风格只由它决定** |
 | `components.css` | 骨架与组件样式，只用 `tokens.css` 里的变量 |
 | `preview.html` / `preview.css` | 全部页面模板与组件的预览，也是写新页面时照抄结构的样板。`preview.css` 只给预览页用 |
-| `window.py` | 窗口外壳：标题栏只留三个按钮、标题栏跟随主题深浅、默认窗口尺寸、单实例唤醒、关闭收到托盘（`TrayWindow`）。复制进项目使用 |
+| `window.py` | 窗口外壳：标题栏只留三个按钮、标题栏跟随主题深浅、默认窗口尺寸、单实例唤醒、关闭收到托盘（`TrayWindow`）。复制进项目使用，文件名保持 `window.py`（`app_sample.py` 按这个名字导入） |
 | `app_sample.py` | 窗口外壳接入样板，加载 `preview.html`：`python app_sample.py --theme dark`。接入新项目时照抄它的 `main()` |
 | `make_icon.py` | 程序图标样板：一份图形生成 `app.ico` 和界面 Logo 用的 `logo.svg` |
 
@@ -28,7 +36,10 @@ Windows 桌面软件的统一界面方案。以后做桌面软件直接照这里
 
 1. 把 `tokens.css`、`components.css` 复制到项目的静态目录。
 2. 页面按顺序引入：`tokens.css` → `components.css` → 项目自己的 `app.css`。项目特有的样式只写进 `app.css`，不改前两个文件；需要覆盖的地方在 `app.css` 里覆盖。
-3. 换产品只改 `tokens.css` 里的“品牌色”一组（`--brand*`、`--bubble-me`）。在亮色和暗色两段里都要改。
+3. 换产品只改品牌色，位置要改全（漏一处会某个主题下还是黄色）：
+   - `tokens.css` 共三段：`:root`（亮色）、`@media (prefers-color-scheme: dark)` 里的 `:root:not([data-theme="light"])`（跟随系统的暗色）、`:root[data-theme="dark"], .theme-dark`（强制暗色）。后两段内容要一致。
+   - 每段里的品牌色变量：`--brand*` 一组（暗色段只写了 `--brand-hover`、`--brand-mark`、`--brand-soft`、`--brand-text`，`--brand`、`--brand-ink` 沿用亮色）、`--hot-bg` / `--hot-fg`（“需本人处理”标签的黑底黄字，暗色反过来）、`--bubble-me`（我方气泡）。
+   - `make_icon.py` 的 `YELLOW`（图标主色），改后重新生成 `app.ico` 和 `logo.svg`，并替换页面品牌区里贴的整段 `logo.svg`（颜色写在 `fill` 里，不随 `tokens.css` 变）。
 4. 从 `preview.html` 复制对应页面的结构开始写。
 5. 窗口外壳：复制 `window.py`，照 `app_sample.py` 接入（见下文“窗口外壳”）。
 6. 程序图标：复制 `make_icon.py` 改图形和颜色，生成 `app.ico` 与 `logo.svg`（见下文“程序图标”）。
@@ -40,6 +51,7 @@ Windows 桌面软件的统一界面方案。以后做桌面软件直接照这里
 - 整体：左栏（224px）与画布同色，内容区是浮在灰色画布上的白色圆角面板，面板之间留 8px。
 - 左栏：品牌 → 对象列表（账号、店铺等，可滚动）→ 底部功能导航。当前项是浮起的白色卡片，不加左侧竖线。
 - 四种页面模板：工作台（多栏面板并排）、列表页（页头 + 说明 + 面板内标签页 / 表格 / 分页）、设置页（左侧分类 + 右侧表单面板 + 底部操作栏）、对话框。
+- 设置页里的 AI 设置（接 ai-generation Skill 时）：作为左侧的一个分类“AI”，右侧表单区上下两组（文本模型、图片模型）单列排布；视觉按本方案，分类里的具体内容按 ai-generation 的 `references/guide.md`“设置页界面”。
 - 窗口宽度低于 1360px 时，右侧信息栏收成抽屉；低于 760px 时上下排列。
 
 **颜色：一种颜色只承担一件事**
@@ -82,11 +94,11 @@ Windows 桌面软件的统一界面方案。以后做桌面软件直接照这里
 
 `window.py` 提供下面这些处理，文件头列了踩坑；完整接入见 `app_sample.py`。
 
-- **标题栏只留三个按钮**（参照 Telegram）：`hide_caption` 让系统标题栏不画图标和文字，任务栏、Alt+Tab 仍显示图标和名称。在 `window.events.shown` 里对 `window.native.Handle` 调用。不要用空标题代替，那样任务栏也没有名称。Win11 上要三步一起用才隐藏图标（见文件头）。要在左上角显示程序名（和关闭按钮同一行）时传 `show_title=True`，只隐藏图标；窗口标题就是显示的文字，建议只写程序名、不带版本号。
+- **标题栏只留三个按钮**（参照 Telegram）：`hide_caption` 让系统标题栏不画图标和文字，任务栏、Alt+Tab 仍显示图标和名称。在 `window.events.shown` 里调用，参数是 int 窗口句柄：`hide_caption(window.native.Handle.ToInt64())`（`Handle` 是 .NET 的 IntPtr，直接传给 `wintypes.HWND` 会报错，样板里又用 `contextlib.suppress` 吞掉，表现为标题栏没变化；`set_title_bar_dark` 同理，见 `app_sample.py` 的 `on_shown`）。不要用空标题代替，那样任务栏也没有名称。Win11 上要三步一起用才隐藏图标（见文件头）。要在左上角显示程序名（和关闭按钮同一行）时传 `show_title=True`，只隐藏图标；窗口标题就是显示的文字，建议只写程序名、不带版本号。
 - **窗口不闪白**：`create_window(background_color=…)` 传页面画布色（`CANVAS_COLORS`，与 `--canvas` 一致）。pywebview 默认白底，WebView2 画出页面前会闪一下。窗口先隐藏、载入后再显示的做法试过，仍会闪约 0.1 秒，不用。
 - **标题栏跟着主题**：窗口显示时按已存主题调用 `set_title_bar_dark`；设置页切换主题后再调用一次。选“跟随系统”时，程序运行中 Windows 改了深浅色，页面靠 CSS 自动跟随，同时 JS 监听 `matchMedia("(prefers-color-scheme: dark)")` 的变化通知后端，后端用 `resolve_theme` 重读注册表并更新标题栏。
 - **主题切换**：设置页“系统”分组下放“主题”，分段按钮“跟随系统 / 浅色 / 深色”，点选即生效。
-- **界面记忆项存数据目录，不用 localStorage**：主题、每页条数、折叠状态等要跨次保留的设置，存到数据目录的 JSON 文件，逐项白名单校验，读改写加锁。桌面窗口每次启动端口随机，pywebview 又默认无痕模式，localStorage 重启就丢，只在浏览器里测会误以为能记住。服务端返回 `index.html` 时把保存的值写进 `<html data-theme data-prefs>`，页面第一次绘制就是所选主题，不闪系统配色。
+- **界面记忆项存数据目录，不用 localStorage**：主题、每页条数、折叠状态等要跨次保留的设置，存到数据目录的 JSON 文件，逐项白名单校验，读改写加锁。桌面窗口每次启动端口随机，pywebview 又默认无痕模式，localStorage 重启就丢，只在浏览器里测会误以为能记住。服务端返回 `index.html` 时把保存的值写进 `<html data-theme data-prefs>`，页面第一次绘制就是所选主题，不闪系统配色。这部分没有样板，按“技术方案”下的后端要点自己实现。
 - **单实例**：`claim_instance(instance_name(程序名, 数据目录))` 返回 False 时说明已有界面，它已被唤出，本次直接退出；抢到的一方在后台线程跑 `watch_show_requests(显示窗口函数, 退出事件)`。用命名互斥量，不按进程名查重：界面和后台服务常是同一个 EXE。
 - **关闭收到托盘**：`TrayWindow(window, 标题, app.ico, on_quit=…)` 后 `start()`。点 × 只隐藏；托盘菜单“打开界面”（默认项，单击或双击）和“退出”。退出前要停后台服务时传 `on_quit`，返回字符串表示没停下来，窗口保持打开并提示该原因；菜单文字用 `open_label`、`quit_label` 改。
 - **窗口尺寸**：`window_size(webview.screens)` 默认 1440×900，屏幕小时留边缩小，最小 1100×680。
@@ -97,6 +109,7 @@ Windows 桌面软件的统一界面方案。以后做桌面软件直接照这里
 - 自己设计，**不和平台官方撞**：不用官方的标志、字标、吉祥物和主色底组合。例如平台官方是黄底加专属字标，自己的工具就用深色底，黄色只用在对话气泡上，也不用官方的图形和字。
 - 图形简单，16 像素下仍能认出（预览时 256、64、32、16 四档在浅色、深色背景上各看一遍）。
 - 用 `make_icon.py` 生成：`app.ico` 含 16～256 像素九档；`logo.svg` 整段贴进 `index.html` 品牌区，替换 `.logo`。改图形只改脚本，两份重新生成。
+- `app_sample.py` 运行时把图标生成到临时目录，只为样板自带图标；接入项目时先用 `make_icon.py` 生成固定的 `app.ico` 放进项目资源目录，窗口、托盘、打包都用这一份，不在运行时生成。
 - 一个图标用在四处：EXE 文件（PyInstaller `--icon`）、任务栏与 Alt+Tab（`webview.start(icon=…)`，源码运行时也不再显示 python.exe 图标）、托盘（Pillow 打开 `app.ico`，设 `size = (64, 64)` 后转 RGBA 交给 pystray）、界面左上角 Logo。
 - 仓库的 `.gitattributes` 如果按目录把文件设成 `text eol=lf`，要加 `*.ico binary`、`*.png binary`，否则图标会被当文本改换行而损坏。
 

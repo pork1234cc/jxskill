@@ -1,9 +1,10 @@
-"""桌面窗口外壳（pywebview，Windows 下 WinForms + WebView2）与托盘。复制进项目改名 desktop_window.py。
-接入样板：同目录 app_sample.py。依赖 pywebview、pythonnet；托盘用 pystray、Pillow。
+"""桌面窗口外壳（pywebview，Windows 下 WinForms + WebView2）与托盘。复制进项目保持文件名 window.py。
+接入样板：同目录 app_sample.py（from window import …）。依赖 pywebview、pythonnet；托盘用 pystray、Pillow。
 
 踩坑（Win11 实测）：
 - 隐藏标题栏图标要同时用 WTNCA_NODRAWICON、WS_EX_DLGMODALFRAME 并清小图标；不能用空标题，任务栏会没名字。
-- hide_caption、set_title_bar_dark 在 window.events.shown 里调用。
+- hide_caption、set_title_bar_dark 在 window.events.shown 里调用，hwnd 传 int：window.native.Handle.ToInt64()，
+  直接传 Handle（.NET IntPtr）会报错。
 - allow_clipboard_read 在 window.events.loaded 里调用且只调一次；WebView2 只能在界面线程操作。
 - pywebview 默认无痕模式，不放行剪贴板时每次粘贴都弹询问。
 - 单实例用命名互斥量，不按进程名查重（界面和后台服务常是同一个 EXE）。

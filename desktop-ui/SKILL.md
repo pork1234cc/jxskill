@@ -11,14 +11,15 @@ description: 新做或改版 Windows 桌面软件界面（pywebview + 本地 HTM
 
 1. 读 `references/guide.md`：技术方案、设计规则、禁用清单、验收步骤都在里面，照着做，不再和用户逐项讨论配色、组件、布局细节。
 2. 新项目：把 `assets/tokens.css`、`assets/components.css` 复制进项目静态目录，按 `tokens.css → components.css → app.css` 引入；从 `assets/preview.html` 复制对应页面的结构开始写。
-   窗口那一层复制 `assets/window.py`（标题栏只留三个按钮、跟随主题、不闪白、单实例、放行剪贴板读取、关闭收到托盘），照 `assets/app_sample.py` 的 `main()` 接入；程序图标用 `assets/make_icon.py` 生成。规则见 guide 的“窗口外壳”“程序图标”。
+   窗口那一层复制 `assets/window.py`（保持文件名；标题栏只留三个按钮、跟随主题、不闪白、单实例、放行剪贴板读取、关闭收到托盘），照 `assets/app_sample.py` 的 `main()` 接入（`hide_caption` 等传 `window.native.Handle.ToInt64()`）；程序图标用 `assets/make_icon.py` 预先生成固定的 `app.ico`，不照抄样板运行时生成到临时目录的写法。规则见 guide 的“窗口外壳”“程序图标”。
+   本地 HTTP 后端（令牌、CSP 响应头、注入 `data-theme` / `data-prefs`、偏好 JSON）没有样板，按 guide“技术方案”下的要点自己实现。
 3. 已有项目改版：先读项目现有界面代码，布局和交互不动，只换视觉层；类名保持不变，免得牵动 JS。
 
 依赖：pywebview、pythonnet；托盘用 pystray、Pillow。
 
 ## 只在这些情况问用户
 
-- 换产品的品牌色（`tokens.css` 的 `--brand*` 一组）。
+- 换产品的品牌色。定下来后改全：`tokens.css` 三段（亮色、`@media` 暗色、`[data-theme="dark"]` 暗色）里的 `--brand*`、`--hot-bg` / `--hot-fg`、`--bubble-me`，以及 `make_icon.py` 的 `YELLOW`（见 guide“接入步骤”第 3 步）。
 - 程序图标选哪个：先画三四个候选，出一张 256/64/32/16 四档、浅深两种背景的预览图让用户挑。
 - 页面要新增模板里没有的布局。
 - 改动会顺带改变功能或文案，不只是样式。

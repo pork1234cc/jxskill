@@ -84,6 +84,24 @@ def test_save_keys_blank_keeps(svc):
     assert "sk-secret-123" not in json.dumps(state, ensure_ascii=False)  # 不回传界面
 
 
+def test_unset_settings_return_none(monkeypatch):
+    # 设置存储里还没有这几项时 get 返回 None，按空设置处理，不报 AttributeError
+    class EmptyStore(MemoryStore):
+        def __init__(self):
+            super().__init__()
+            self.data = {"ai_text": None, "ai_image": None, "ai_custom": None, "ai_keys": None}
+
+    monkeypatch.setattr(local_cli, "detect", lambda: NO_LOCAL)
+    svc = AiService(EmptyStore())
+    state = svc.state()
+    assert state["text"] == {"provider": catalog.DEFAULT["text"], "models": {}}
+    assert state["custom"]["custom-1"] == {"name": "", "protocol": "openai", "base_url": ""}
+    assert state["keys_set"] == {}
+    state = svc.save({"text": {"provider": "deepseek", "model": "m"}, "custom": {"custom-1": {"name": "中转"}},
+                      "keys": {"deepseek": "k"}})
+    assert state["text"]["models"] == {"deepseek": "m"} and state["custom"]["custom-1"]["name"] == "中转"
+
+
 def test_models_remembered_per_provider(svc):
     svc.save({"text": {"provider": "deepseek", "model": "a"}})
     svc.save({"text": {"provider": "custom-1", "model": "b"}})

@@ -1,9 +1,18 @@
 """AI 统一入口：读设置 → 按所选服务商调云端接口或本机工具。业务（笔记创作等）只用 generate_text / generate_image。
 
-设置对象 settings 要有 get(key) 和 update(dict)，存下面四项（接入方法见 README.md）：
+设置对象 settings 要有 get(key) 和 update(dict)，存下面四项（接入方法见 references/guide.md）：
 - ai_text / ai_image：{"provider": 服务商 id, "models": {服务商 id: 模型}}，换服务商后各自的模型还在
 - ai_custom：{"custom-1": {"name", "protocol", "base_url"}, ...}，文本、图片两组共用
-- ai_keys：{服务商 id: API Key} 的 JSON，整串 DPAPI 加密；不回传界面，只告诉界面哪些已填
+  （这三项 get 返回 dict；还没存过返回 None 也可以，按空设置处理）
+- ai_keys：{服务商 id: API Key} 的 JSON 字符串。get 要返回解密后的字符串，update 收到的也是明文字符串；
+  AiService 自身不加密，由 settings 对象负责加密存储（Windows 可用 DPAPI）。不回传界面，只告诉界面哪些已填
+
+调用须知：
+- save、test 的参数不对（服务商、接口地址格式、超长等）抛 ValueError，其余失败抛 AiError，设置页两种都要捕获。
+- test("text") 真发一句短话（扣少量额度，本机工具会跑一次命令行）；test("image") 不出图，
+  云端请求 /models 验证密钥，本机 Codex 跑 login status、features list 两条命令行。
+- state() 首次调用（以及缓存 10 分钟过期后）会跑本机工具的 --version 子进程（两个工具各最多 15 秒），
+  要在后台线程或接口请求里调用，不要放在界面线程。
 """
 
 from __future__ import annotations
@@ -77,8 +86,13 @@ class AiService:
         return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and v} \
             if isinstance(data, dict) else {}
 
+    def _dict(self, key: str) -> dict:
+        """ai_text / ai_image / ai_custom：还没存过（None）或格式不对时按空设置处理"""
+        raw = self.settings.get(key)
+        return raw if isinstance(raw, dict) else {}
+
     def _slot(self, slot: str) -> dict:
-        raw = self.settings.get("ai_" + slot)
+        raw = self._dict("ai_" + slot)
         provider = raw.get("provider") if isinstance(raw.get("provider"), str) else ""
         if provider not in catalog.provider_ids(slot):
             provider = catalog.DEFAULT[slot]
@@ -86,7 +100,7 @@ class AiService:
         return {"provider": provider, "models": {k: v for k, v in models.items() if isinstance(v, str)}}
 
     def _custom(self) -> dict:
-        raw = self.settings.get("ai_custom")
+        raw = self._dict("ai_custom")
         out = {}
         for cid in catalog.CUSTOM_IDS:
             c = raw.get(cid) if isinstance(raw.get(cid), dict) else {}
@@ -96,7 +110,8 @@ class AiService:
         return out
 
     def state(self) -> dict:
-        """设置页要的全部内容：服务商清单、两组的选择、自定义、哪些密钥已填、本机检测"""
+        """设置页要的全部内容：服务商清单、两组的选择、自定义、哪些密钥已填、本机检测。
+        检测没缓存时会跑两次 --version 子进程（各最多 15 秒），在后台调用"""
         keys = self._keys()
         local = {pid: {**catalog.LOCAL[pid], **info} for pid, info in self.detect().items()}
         return {"builtin": catalog.public_builtin(), "local": local, "custom": self._custom(),

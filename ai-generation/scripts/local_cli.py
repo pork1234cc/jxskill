@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 TEXT_TIMEOUT = 300
 IMAGE_TIMEOUT = 900
-# 同一个工具同时最多跑几个（多台手机同时创作时排队），太多容易被限流
+# 同一个工具同时最多跑几个（多个任务同时生成时排队），太多容易被限流
 MAX_PARALLEL = 2
 CODEX_EFFORT = "high"  # 全局设成最高档时太慢、容易超时
 CLAUDE_ALIASES = ("fable", "opus", "sonnet", "haiku")
@@ -183,7 +183,7 @@ def claude_text(exe: Path, prompt: str, model: str = "", timeout: float = TEXT_T
             "--system-prompt", CLAUDE_SYSTEM]
     if model:
         args += ["--model", model]
-    with _slots["claude"], tempfile.TemporaryDirectory(prefix="xhs_ai_") as work:
+    with _slots["claude"], tempfile.TemporaryDirectory(prefix="ai_gen_") as work:
         try:
             out = _run(args, timeout=timeout, stdin=prompt, cwd=Path(work))
         except subprocess.TimeoutExpired:
@@ -214,7 +214,7 @@ def _codex_args(exe: Path, work: Path, model: str) -> list[str]:
 
 
 def codex_text(exe: Path, prompt: str, model: str = "", timeout: float = TEXT_TIMEOUT) -> str:
-    with _slots["codex"], tempfile.TemporaryDirectory(prefix="xhs_ai_") as tmp:
+    with _slots["codex"], tempfile.TemporaryDirectory(prefix="ai_gen_") as tmp:
         work = Path(tmp)
         final = work / "final.txt"
         args = _codex_args(exe, work, model) + ["--output-last-message", str(final), "-"]
@@ -263,7 +263,7 @@ def _thread_id(stdout: str) -> str:
 def codex_image(exe: Path, prompt: str, out_path: Path, model: str = "", timeout: float = IMAGE_TIMEOUT) -> Path:
     """让 Codex 用内置出图工具出一张图，复制到 out_path；只认本次会话出图目录里的文件"""
     started = time.time()
-    with _slots["codex"], tempfile.TemporaryDirectory(prefix="xhs_ai_") as tmp:
+    with _slots["codex"], tempfile.TemporaryDirectory(prefix="ai_gen_") as tmp:
         work = Path(tmp)
         (work / "schema.json").write_text(json.dumps(IMAGE_SCHEMA), encoding="utf-8")
         final = work / "final.json"
