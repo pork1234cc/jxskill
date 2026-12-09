@@ -14,18 +14,18 @@ $envRoot = python -X utf8 -c "import sys; sys.path.insert(0, 'scripts'); from ar
 
 一个可独立安装的 Agent Skill，用于登记和监控抖音、微信视频号对标账号，也可从单条公开视频手动提取口播文案。仓库根目录本身就是 `video-reference-monitor` Skill。
 
-项目默认使用纯本地 Markdown，也可切换到飞书多维表格协作模式。两种模式不会同时维护账号清单；素材 Markdown 始终保存在当前项目中。
+全部数据保存在当前项目的本地 Markdown 中，另外为每条案例追加一份结构化记录（`_records/monitor.case.jsonl`），方便以后导入表格。
 
 ## 功能列表
 
 - 从任意一条抖音或微信视频号作品链接解析并登记对标账号。
-- 按“平台 + API 查询 ID”幂等保存账号，支持本地 Markdown 或飞书账号表。
+- 按“平台 + API 查询 ID”幂等保存账号到本地 Markdown 清单。
 - 串行监控全部账号最近 72 小时内发布的视频作品。
 - 支持按点赞、收藏、评论、转发和转赞比筛选新素材，并可通过 Agent 使用自然语言描述条件。
 - 下载媒体、提取音频，并通过 DashScope Qwen ASR 生成口播逐字稿。
 - 根据单条作品链接手动提取文案，跳过账号登记、监控窗口和传播指标筛选。
 - 将作品信息、互动数据和逐字稿保存为本地 Markdown。
-- 飞书模式下把新素材和已有案例数据幂等同步到用户自己的案例表。
+- 新增或刷新案例时追加结构化记录，同一案例以最后一条为准。
 - 跨素材库和人工案例目录去重；已有素材只刷新点赞、收藏、评论、转发和更新时间。
 - 提供 `记录对标`、`监控对标` 与 `手动提取文案` 三种 Agent Skill 触发方式。
 
@@ -155,25 +155,6 @@ TikHub 是独立第三方服务。不要把真实 API Key 提交到 Git、粘贴
 
 完整配置及 FFmpeg、Node.js 自定义路径见 [assets/env.example](assets/env.example)。`.env` 已被 Git 忽略，不要提交或公开其中的密钥。
 
-默认配置为纯本地模式：
-
-```env
-ARTICLEMONITOR_STORAGE_BACKEND=local
-```
-
-如需多人协作，可切换为飞书模式：
-
-```env
-ARTICLEMONITOR_STORAGE_BACKEND=feishu
-FEISHU_APP_ID=cli_your_app_id
-FEISHU_APP_SECRET=your_app_secret
-FEISHU_APP_TOKEN=your_bitable_app_token
-DUIBIAO_TABLE_ID=tbl_your_account_table
-FEISHU_REFERENCE_TABLE_ID=tbl_your_case_table
-```
-
-飞书应用需要多维表格读写权限。请在同一个多维表格应用中准备“账号表”和“案例表”，将账号表主字段命名为 `序号`，案例表主字段命名为 `案例`。账号表的其他缺失字段会在首次执行 `record` 时补齐；案例表字段需按[配置说明](references/configuration.md)预先建立。
-
 ### 3. 记录对标账号
 
 使用该账号下任意一条公开视频链接：
@@ -182,7 +163,7 @@ FEISHU_REFERENCE_TABLE_ID=tbl_your_case_table
 & "$envRoot\.venv\Scripts\python.exe" -X utf8 -m article_monitor record "作品链接" --json
 ```
 
-命令只解析并登记账号，不会扫描作品、下载媒体或调用 ASR。本地模式写入 `1-对标账号/accounts.md`；飞书模式只写飞书账号表，不会同时修改本地账号清单。
+命令只解析并登记账号，不会扫描作品、下载媒体或调用 ASR，账号写入 `1-对标账号/accounts.md`。
 
 ### 4. 手动提取单条文案
 
@@ -192,7 +173,7 @@ FEISHU_REFERENCE_TABLE_ID=tbl_your_case_table
 & "$envRoot\.venv\Scripts\python.exe" -X utf8 -m article_monitor extract "作品链接" --json
 ```
 
-命令不会登记账号、扫描账号作品或应用监控筛选。新作品直接生成到 `3-对标案例/文案/`；执行前会按案例 ID 递归检查素材库和案例库，已有作品直接返回原文件，不重复下载或调用 ASR。飞书模式会把已有或新增案例幂等同步到案例表，但不会访问账号表。
+命令不会登记账号、扫描账号作品或应用监控筛选。新作品直接生成到 `3-对标案例/文案/`；执行前会按案例 ID 递归检查素材库和案例库，已有作品直接返回原文件，不重复下载或调用 ASR。
 
 ### 5. 监控全部账号
 
@@ -200,7 +181,7 @@ FEISHU_REFERENCE_TABLE_ID=tbl_your_case_table
 & "$envRoot\.venv\Scripts\python.exe" -X utf8 -m article_monitor monitor --json
 ```
 
-命令从当前模式的唯一账号源读取账号，依次扫描近期作品。达标作品生成在 `2-素材库/<账号名称>/`，这里是自动筛选后的待人工确认区，并不表示素材已经成为正式对标案例。媒体和音频中间文件在任务结束后清理。飞书模式会立即把这些候选素材同步到案例表；因此飞书案例表当前同时承担监控候选素材镜像的作用。同步失败时保留本地 Markdown，并在下轮监控时重试而不重复 ASR。
+命令从 `1-对标账号/accounts.md` 读取账号，依次扫描近期作品。达标作品生成在 `2-素材库/<账号名称>/`，这里是自动筛选后的待人工确认区，并不表示素材已经成为正式对标案例。媒体和音频中间文件在任务结束后清理。案例记录写入失败时保留本地 Markdown，并在下轮监控时重试而不重复 ASR。
 
 CLI 使用经过校验的结构化筛选参数。例如，筛选点赞至少 500 且转赞比至少 1.5：
 
@@ -246,14 +227,6 @@ $video-reference-monitor 监控对标
 
 自然语言由 Agent 根据 `SKILL.md` 转换成结构化 CLI 参数；CLI 本身不解析自然语言。Skill 会先回显本轮条件，含糊或混合“且/或”的表达会先要求澄清。
 
-也可以在同一句话中为本次任务选择飞书模式：
-
-```text
-使用飞书模式监控对标，筛选点赞至少 500、转赞比至少 1.5 的视频
-```
-
-Agent 会把“飞书模式”映射为本次命令进程的 `ARTICLEMONITOR_STORAGE_BACKEND=feishu`，不会自动修改 `.env`。飞书应用凭据和数据表参数仍需提前配置；配置不完整时停止执行，不会退回本地模式。直接使用 CLI 时仍需通过环境变量或 `.env` 选择模式。
-
 Skill 只会调用当前项目的 `record`、`extract` 或 `monitor` 命令。安装依赖、删除数据和创建定时任务仍需单独授权。
 
 ## 本地数据目录
@@ -266,6 +239,9 @@ video-reference-monitor/
 │  └─ <账号名称>/*.md            # 自动筛选达标、等待人工确认的候选素材
 ├─ 3-对标案例/
 │  └─ 文案/*.md                  # 人工筛选案例及手动提取文案
+├─ _records/
+│  ├─ monitor.case.jsonl         # 案例结构化记录，每次新增或刷新追加一行
+│  └─ monitor.case.schema.json   # 记录字段与类型
 └─ .tmp/                         # 临时媒体与 ASR 中间文件
 ```
 
@@ -277,9 +253,7 @@ video-reference-monitor/
 
 手动提取的新作品直接进入 `3-对标案例/文案/`，因为用户已经显式选定了该作品；如果相同案例 ID 已存在于任一目录，则返回现有文件而不重复 ASR。
 
-飞书模式下，候选素材进入本地素材库时就会同步到飞书案例表，无需等到人工移动。因此本地目录负责区分“候选素材”和“人工确认案例”，飞书案例表则保存自动筛选结果及其后续数据更新。
-
-账号清单、素材库和人工案例目录默认都被 Git 忽略，避免误提交业务数据。本地模式下不要修改 `accounts.md` 的格式标记、表头或账号 ID；飞书模式不会读取或写入该文件。如确需对素材 Markdown 做版本管理，应先单独调整 `.gitignore` 并检查敏感内容。
+账号清单、素材库、人工案例目录和 `_records/` 默认都被 Git 忽略，避免误提交业务数据。不要修改 `accounts.md` 的格式标记、表头或账号 ID。如确需对素材 Markdown 做版本管理，应先单独调整 `.gitignore` 并检查敏感内容。
 
 ## 目录结构
 
@@ -315,13 +289,11 @@ video-reference-monitor/
 & "$envRoot\.venv\Scripts\ruff.exe" check scripts tests
 ```
 
-当前测试集包含 110 项测试，其中 109 项通过，1 项真实 Chromium/WASM 密钥流向量测试默认跳过；该测试需要显式启用并准备好本机浏览器环境。
+当前测试集包含 104 项测试，其中 103 项通过，1 项真实 Chromium/WASM 密钥流向量测试默认跳过；该测试需要显式启用并准备好本机浏览器环境。
 
 ## 使用边界
 
 - 仅支持抖音和微信视频号公开视频链接。
-- 飞书模式不会把媒体、音频或 `.env` 上传到飞书，只同步账号字段、案例元数据和清洗逐字稿。
-- `local` 与 `feishu` 是互斥账号源；切换模式不会自动迁移既有账号。
 - 手动提取一次只接受一条公开视频链接，不提供文案改写、BGM 提取、评分或互动率计算。
 - 不启动后台服务或定时任务；每次监控都必须由用户或 Agent 明确触发。
 - 不采集或写入播放数、`read_count`。

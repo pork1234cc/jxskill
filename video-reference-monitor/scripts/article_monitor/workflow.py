@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .case_store import build_reference_record, sync_collected_case
+from .case_store import build_case_id
 from .markdown import (
     render_markdown,
     safe_filename,
@@ -106,7 +106,6 @@ def collect_profile(
     index: int = 0,
     book_name: str = "",
     filename_stem: str = "",
-    sync_to_feishu: bool = False,
     markdown_renderer: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
     """复用已归一化作品详情完成媒体处理、ASR 与 Markdown 落盘。
@@ -119,12 +118,11 @@ def collect_profile(
         index: 手动批量采集时用于避免同秒文件名冲突的序号。
         book_name: 用户显式提供的关联书名。
         filename_stem: 可选的稳定文件名；监控采集应传入案例 ID。
-        sync_to_feishu: 是否显式启用保留的飞书同步能力，默认关闭。
         markdown_renderer: 可选的 Markdown 渲染函数，监控场景可补充平台元数据。
     返回：
-        包含 Markdown 路径、案例 ID、同步结果和清理警告的字典。
+        包含 Markdown 路径、案例 ID 和清理警告的字典。
     异常：
-        RuntimeError: 媒体处理、ASR、落盘或飞书同步失败。
+        RuntimeError: 媒体处理、ASR 或落盘失败。
     """
 
     output_root = Path(output_dir)
@@ -151,33 +149,20 @@ def collect_profile(
         transcription_video_path = prepare_transcription_video(profile, work_dir)
         extract_audio(transcription_video_path, audio_path)
         transcript = transcribe_audio(audio_path)
-        reference_record = build_reference_record(
-            profile=profile,
-            source_url=source_url,
-            collected_at=collected_at,
-            book_name=book_name,
-            transcript=transcript.text,
-            segments=transcript.segments,
-            duration=transcript.duration,
-        )
+        case_id = build_case_id(profile, source_url)
 
         renderer = markdown_renderer or render_markdown
         markdown = renderer(
             profile=profile,
             source_url=source_url,
             collected_at=collected_at,
-            case_id=reference_record.case_id,
+            case_id=case_id,
             book_name=book_name,
             transcript=transcript.text,
             segments=transcript.segments,
             duration=transcript.duration,
         )
         md_path.write_text(markdown, encoding="utf-8")
-        feishu_result = (
-            sync_collected_case(reference_record)
-            if sync_to_feishu
-            else {"record_id": "", "action": "skipped"}
-        )
     finally:
         cleanup_warning = cleanup_directory(work_dir, "临时素材目录")
         if cleanup_warning:
@@ -188,8 +173,6 @@ def collect_profile(
         "platform": platform,
         "source_url": source_url,
         "markdown": str(md_path.resolve()),
-        "case_id": reference_record.case_id,
-        "feishu_record_id": feishu_result["record_id"],
-        "feishu_action": feishu_result["action"],
+        "case_id": case_id,
         "warnings": cleanup_warnings,
     }

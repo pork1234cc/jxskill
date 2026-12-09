@@ -8,8 +8,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .account_store import account_bitable_client_from_env
-from .case_store import reference_bitable_client_from_env
 from .config import apply_environment, load_config, merged_environment
 from .filtering import DEFAULT_WINDOW_HOURS, FilterCondition, MonitorFilter
 from .local_store import LocalAccountStore
@@ -43,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
 
-    record = subparsers.add_parser("record", help="只把对标账号登记到当前账号源")
+    record = subparsers.add_parser("record", help="只把对标账号登记到本地账号清单")
     record.add_argument("link", help="该账号下任意一条抖音或微信视频号作品链接")
     add_common_options(record)
 
@@ -142,28 +140,12 @@ def run_command(args: argparse.Namespace) -> dict[str, Any]:
     values = merged_environment(env_path)
     apply_environment(values)
     config = load_config(env_path)
-    use_feishu = config.storage_backend == "feishu"
     client = TikHubClient(config)
     if args.command == "extract":
-        if use_feishu:
-            reference_bitable_client_from_env(values).validate_schema()
-        monitor = ReferenceMonitor(
-            client,
-            monitor_output_root(),
-            sync_to_feishu=use_feishu,
-        )
-        return monitor.extract_post(args.link)
+        return ReferenceMonitor(client, monitor_output_root()).extract_post(args.link)
 
-    account_store = (
-        account_bitable_client_from_env(values)
-        if use_feishu
-        else LocalAccountStore(account_registry_path())
-    )
-    if use_feishu and args.command == "monitor":
-        reference_bitable_client_from_env(values).validate_schema()
     monitor_options: dict[str, Any] = {
-        "account_store": account_store,
-        "sync_to_feishu": use_feishu,
+        "account_store": LocalAccountStore(account_registry_path()),
     }
     if monitor_filter is not None:
         monitor_options["monitor_filter"] = monitor_filter

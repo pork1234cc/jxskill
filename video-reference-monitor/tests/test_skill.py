@@ -146,34 +146,32 @@ class SkillTests(unittest.TestCase):
         ):
             self.assertIn(marker, self.contracts)
 
-    def test_configuration_documents_local_and_feishu_modes(self) -> None:
-        """独立配置应说明双模式和飞书必填项，不得混入 GetOneAPI。"""
+    def test_configuration_documents_local_records_without_feishu(self) -> None:
+        """独立配置只说明本地记录，不再要求飞书配置，也不得混入 GetOneAPI。"""
 
         for marker in (
             "TIKHUB_API_KEY",
             "DASHSCOPE_API_KEY",
-            "ARTICLEMONITOR_STORAGE_BACKEND",
-            "FEISHU_APP_ID",
-            "FEISHU_APP_SECRET",
-            "FEISHU_APP_TOKEN",
-            "DUIBIAO_TABLE_ID",
-            "FEISHU_REFERENCE_TABLE_ID",
+            "1-对标账号/accounts.md",
+            "_records/monitor.case.jsonl",
         ):
             self.assertIn(marker, self.configuration)
+        for removed in ("FEISHU_APP_ID", "DUIBIAO_TABLE_ID", "FEISHU_REFERENCE_TABLE_ID"):
+            self.assertNotIn(removed, self.configuration)
         self.assertNotIn("GETONEAPI", self.configuration.upper())
 
-    def test_contracts_keep_one_account_source_and_local_retry(self) -> None:
-        """Skill 必须避免账号双写，并在飞书失败后保留本地素材重试。"""
+    def test_contracts_keep_local_account_source_and_record_retry(self) -> None:
+        """账号只来自本地清单，案例记录失败后保留本地素材并在下轮重试。"""
 
         for marker in (
-            "local",
-            "feishu",
-            "唯一账号源",
+            "1-对标账号/accounts.md",
+            "_records/monitor.case.jsonl",
             "保留本地 Markdown",
             "下轮监控",
             "不重复 ASR",
         ):
             self.assertIn(marker, self.contracts)
+        self.assertNotIn("feishu", self.contracts)
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ class SharedEnvironmentTests(unittest.TestCase):
         """已声明的 Skill 使用根配置，进程参数仍然优先。"""
         self.enable_workspace(["monitor"])
         (self.workspace / ".env").write_text(
-            "TIKHUB_API_KEY=公共测试值\nARTICLEMONITOR_STORAGE_BACKEND=local\n",
+            "TIKHUB_API_KEY=公共测试值\n",
             encoding="utf-8",
         )
         self.assertEqual(project.environment_root(), self.workspace)

@@ -10,29 +10,25 @@ CLI `--env-file` 可以指向 Skill 内文件，或精确指向已声明环境�
 
 ```env
 TIKHUB_API_KEY=your_tikhub_api_key
-ARTICLEMONITOR_STORAGE_BACKEND=local
 ```
 
-`ARTICLEMONITOR_STORAGE_BACKEND` 只能是 `local` 或 `feishu`，未配置时默认 `local`。
+账号清单固定保存在项目 `1-对标账号/accounts.md`。旧版 `.env` 里如果还有 `ARTICLEMONITOR_STORAGE_BACKEND=feishu`，运行时会报错，删除这一行即可。
 
-- `local`：账号清单固定保存在项目 `1-对标账号/accounts.md`。
-- `feishu`：账号只保存在飞书账号表；项目不读取或写入 `accounts.md`。
+## 本地记录
 
-## 飞书模式配置
+每次新增或刷新案例（含手动提取命中已有案例），都会从案例 Markdown 读取字段，向 Skill 根 `_records/monitor.case.jsonl` 追加一行完整快照，同一 `案例 ID` 以最后一行为准；`_records/monitor.case.schema.json` 保存字段名和类型。该目录被 Git 忽略。
 
-```env
-ARTICLEMONITOR_STORAGE_BACKEND=feishu
-FEISHU_APP_ID=cli_your_app_id
-FEISHU_APP_SECRET=your_app_secret
-FEISHU_APP_TOKEN=your_bitable_app_token
-DUIBIAO_TABLE_ID=tbl_your_account_table
-FEISHU_REFERENCE_TABLE_ID=tbl_your_case_table
-```
-
-飞书应用需要多维表格读写权限。两个表 ID 必须属于用户自己的多维表格应用：
-
-- 账号表：主字段 `序号`（文本）；另需 `作者`（文本）、`平台`（单选，包含“抖音”“视频号”）、`账号标识`（文本）、`API查询ID`（文本）、`登记作品链接`（超链接）、`记录时间`（日期）。首次登记会自动创建缺失的非主字段。
-- 案例表：主字段 `案例`（文本）；另需 `案例 ID`（文本）、`采集时间`（日期）、`原始链接`（超链接）、`平台`（单选，包含 `douyin`、`wechat_channels`）、`作者`（文本）、`书名`（文本）、`标题/描述`（文本）、`话题`（多选）、`点赞`、`收藏`、`评论`、`转发`（数字）、`时长`（文本）、`清洗逐字稿`（文本）。案例表字段不会自动创建，缺失或类型错误时停止同步。
+| 字段 | 类型 |
+| --- | --- |
+| 案例 | text（书名或标题｜作者｜采集时间） |
+| 案例 ID | text，主键 |
+| 采集时间 | datetime（ISO 8601） |
+| 原始链接 | url |
+| 平台 | single_select（douyin、wechat_channels） |
+| 作者、书名、标题/描述 | text |
+| 话题 | multi_select |
+| 点赞、收藏、评论、转发 | number |
+| 时长、清洗逐字稿 | text |
 
 ## 监控新增素材与手动提取额外配置
 
@@ -55,6 +51,6 @@ DASHSCOPE_ASR_ENABLE_ITN=false
 - Playwright Chromium 已安装
 - Node 不在 `PATH` 时配置 `WECHAT_DECRYPT_NODE_PATH`
 
-`.env` 包含密钥，不得提交、打印、写入 Markdown 或复制到其他目录。Skill 不得替用户创建飞书应用、修改权限或猜测表 ID。
+`.env` 包含密钥，不得提交、打印、写入 Markdown 或复制到其他目录。
 
-手动提取在 `local` 模式不访问账号表；在 `feishu` 模式只要求案例表相关配置和字段完整，不读取或写入账号表。新作品需要 TikHub、DashScope 和媒体工具配置，已有案例只需 TikHub 用于解析稳定案例 ID。
+手动提取不访问账号清单。新作品需要 TikHub、DashScope 和媒体工具配置，已有案例只需 TikHub 用于解析稳定案例 ID。

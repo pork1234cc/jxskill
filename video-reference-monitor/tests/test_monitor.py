@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -121,7 +122,6 @@ class FakeCollector:
 
         self.transcript = transcript
         self.calls = 0
-        self.sync_flags: list[bool] = []
 
     def __call__(
         self,
@@ -132,7 +132,6 @@ class FakeCollector:
         """调用监控渲染器并写入稳定文件名。"""
 
         self.calls += 1
-        self.sync_flags.append(bool(kwargs.get("sync_to_feishu")))
         markdown_dir = Path(kwargs["markdown_dir"])
         path = markdown_dir / f"{kwargs['filename_stem']}.md"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -322,42 +321,30 @@ class MonitorWorkflowTests(unittest.TestCase):
         self.assertEqual(second.added, 1)
         self.assertEqual(collector.calls, 1)
 
-    def test_new_material_disables_external_case_sync(self) -> None:
-        """达标新素材只在本地落盘，不得启用飞书案例表同步。"""
+    def test_new_material_appends_local_case_record(self) -> None:
+        """达标新素材落盘后，应在项目根 `_records` 追加案例记录。"""
 
         client = FakeClient()
-        post = make_post("new-sync", 1)
+        post = make_post("new-record", 1)
         client.pages[("sec001", "normal", "")] = PostPage((post,), False, "")
         collector = FakeCollector()
         with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
+            root = Path(temp_value)
             summary = ReferenceMonitor(
                 client,
-                Path(temp_value) / "3-对标案例",
+                root / "3-对标案例",
                 now_provider=lambda: NOW,
                 collect_func=collector,
             ).monitor_account(client.account)
+            lines = (root / "_records" / "monitor.case.jsonl").read_text(
+                encoding="utf-8"
+            ).splitlines()
 
         self.assertEqual(summary.added, 1)
-        self.assertEqual(collector.sync_flags, [False])
-
-    def test_feishu_mode_enables_case_sync_for_new_material(self) -> None:
-        """飞书模式采集达标新素材时必须同步案例表。"""
-
-        client = FakeClient()
-        post = make_post("new-feishu-sync", 1)
-        client.pages[("sec001", "normal", "")] = PostPage((post,), False, "")
-        collector = FakeCollector()
-        with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
-            summary = ReferenceMonitor(
-                client,
-                Path(temp_value) / "3-对标案例",
-                now_provider=lambda: NOW,
-                collect_func=collector,
-                sync_to_feishu=True,
-            ).monitor_account(client.account)
-
-        self.assertEqual(summary.added, 1)
-        self.assertEqual(collector.sync_flags, [True])
+        record = json.loads(lines[0])
+        self.assertEqual(record["key"], post.case_id)
+        self.assertEqual(record["fields"]["转发"], 500)
+        self.assertEqual(record["updated_at"], "2026-08-26T12:00:00+08:00")
 
     def test_window_includes_exact_boundary_and_skips_old_and_future(self) -> None:
         """刚好 72 小时应采集，超窗和未来异常作品应跳过。"""
@@ -517,23 +504,25 @@ class MonitorWorkflowTests(unittest.TestCase):
                 collect_func=collector,
             ).monitor_account(client.account)
             updated = case_path.read_text(encoding="utf-8")
+            records = (root / "_records" / "monitor.case.jsonl").read_text(
+                encoding="utf-8"
+            ).splitlines()
 
         self.assertEqual(summary.updated, 1)
         self.assertEqual(collector.calls, 0)
+        self.assertEqual(json.loads(records[-1])["fields"]["点赞"], 200)
         self.assertIn("| 点赞 | 200 |", updated)
         self.assertIn("| 数据更新时间 | 2026-08-26 12:00:00 |", updated)
         self.assertIn("保留正文", updated)
 
-    def test_feishu_failure_keeps_local_case_and_retries_next_round(self) -> None:
-        """飞书失败不得删除本地案例，下轮应跳过 ASR 并再次同步。"""
+    def test_record_failure_keeps_local_case_and_retries_next_round(self) -> None:
+        """案例记录写入失败不得删除本地案例，下轮应跳过 ASR 并再次写入。"""
 
         client = FakeClient()
-        post = make_post("feishu-retry", 1)
+        post = make_post("record-retry", 1)
         client.pages[("sec001", "normal", "")] = PostPage((post,), False, "")
         collector = FakeCollector()
-        sync_case = Mock(
-            side_effect=[RuntimeError("飞书暂时不可用"), {"action": "create"}]
-        )
+        record_case = Mock(side_effect=[OSError("磁盘暂时不可写"), None])
         with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
             root = Path(temp_value)
             case_path = root / "2-素材库" / "作者" / "已有案例.md"
@@ -550,8 +539,7 @@ class MonitorWorkflowTests(unittest.TestCase):
                 root / "3-对标案例",
                 now_provider=lambda: NOW,
                 collect_func=collector,
-                sync_to_feishu=True,
-                case_sync_func=sync_case,
+                case_record_func=record_case,
             )
 
             first = monitor.monitor_account(client.account)
@@ -561,7 +549,7 @@ class MonitorWorkflowTests(unittest.TestCase):
         self.assertEqual(first.updated, 0)
         self.assertEqual(second.updated, 1)
         self.assertEqual(collector.calls, 0)
-        self.assertEqual(sync_case.call_count, 2)
+        self.assertEqual(record_case.call_count, 2)
 
     def test_empty_transcript_is_persisted_and_not_retried(self) -> None:
         """无有效口播应写入状态文件，下一轮只刷新数据。"""
@@ -721,12 +709,14 @@ class MonitorWorkflowTests(unittest.TestCase):
                 "case_id": "douyin_manual",
             }
         )
+        record_case = Mock()
         with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
             output_dir = Path(temp_value) / "3-对标案例"
             result = ReferenceMonitor(
                 client,
                 output_dir,
                 collect_func=collector,
+                case_record_func=record_case,
             ).extract_post("https://v.douyin.com/manual/")
 
         self.assertEqual(result["action"], "create")
@@ -738,7 +728,7 @@ class MonitorWorkflowTests(unittest.TestCase):
             collector.call_args.kwargs["markdown_dir"],
             output_dir / "文案",
         )
-        self.assertFalse(collector.call_args.kwargs["sync_to_feishu"])
+        record_case.assert_called_once_with(Path("手动案例.md"))
 
     def test_manual_extract_reuses_existing_case_without_asr(self) -> None:
         """素材库或案例库已有相同作品时不得重复下载和调用 ASR。"""
@@ -763,30 +753,8 @@ class MonitorWorkflowTests(unittest.TestCase):
 
         self.assertEqual(result["action"], "existing")
         self.assertEqual(Path(result["markdown"]), existing_path.resolve())
+        self.assertNotIn("feishu_action", result)
         collector.assert_not_called()
-
-    def test_manual_extract_respects_feishu_storage_mode(self) -> None:
-        """飞书模式下的新手动案例应显式启用案例表同步。"""
-
-        client = FakeClient()
-        client.detail_post = make_post("manual", 1000)
-        collector = Mock(
-            return_value={
-                "ok": True,
-                "markdown": "手动案例.md",
-                "case_id": "douyin_manual",
-            }
-        )
-        with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
-            result = ReferenceMonitor(
-                client,
-                Path(temp_value) / "3-对标案例",
-                collect_func=collector,
-                sync_to_feishu=True,
-            ).extract_post("https://v.douyin.com/manual/")
-
-        self.assertEqual(result["action"], "create")
-        self.assertTrue(collector.call_args.kwargs["sync_to_feishu"])
 
     def test_manual_extract_rejects_non_video_post(self) -> None:
         """手动提取遇到图文等非视频作品时应在媒体处理前停止。"""

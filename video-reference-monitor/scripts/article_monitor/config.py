@@ -10,8 +10,6 @@ from pathlib import Path
 from .project import environment_root
 
 DEFAULT_TIKHUB_BASE_URL = "https://api.tikhub.dev"
-DEFAULT_STORAGE_BACKEND = "local"
-STORAGE_BACKENDS = frozenset({"local", "feishu"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +18,6 @@ class MonitorConfig:
 
     tikhub_api_key: str = ""
     tikhub_base_url: str = DEFAULT_TIKHUB_BASE_URL
-    storage_backend: str = DEFAULT_STORAGE_BACKEND
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -57,21 +54,18 @@ def load_config(
     """从独立项目配置加载 TikHub 客户端参数。"""
 
     values = merged_environment(env_path, environ)
-    storage_backend = str(
-        values.get("ARTICLEMONITOR_STORAGE_BACKEND", DEFAULT_STORAGE_BACKEND)
-    ).strip().lower()
-    if storage_backend not in STORAGE_BACKENDS:
-        allowed = "、".join(sorted(STORAGE_BACKENDS))
+    # 旧版飞书模式已移除；仍配置 feishu 时明确报错，避免静默改读本地空清单
+    legacy_backend = str(values.get("ARTICLEMONITOR_STORAGE_BACKEND", "")).strip().lower()
+    if legacy_backend not in {"", "local"}:
         raise ValueError(
-            "ARTICLEMONITOR_STORAGE_BACKEND 只能是 "
-            f"{allowed}，当前值为：{storage_backend or '空'}"
+            "已不再支持飞书模式，账号改用 1-对标账号/accounts.md；"
+            "请删除 .env 中的 ARTICLEMONITOR_STORAGE_BACKEND。"
         )
     return MonitorConfig(
         tikhub_api_key=str(values.get("TIKHUB_API_KEY", "")).strip(),
         tikhub_base_url=str(
             values.get("TIKHUB_BASE_URL", DEFAULT_TIKHUB_BASE_URL)
         ).strip().rstrip("/"),
-        storage_backend=storage_backend,
     )
 
 

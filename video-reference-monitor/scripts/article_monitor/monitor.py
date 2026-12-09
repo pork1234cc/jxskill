@@ -1,4 +1,4 @@
-"""对标账号登记、72 小时作品扫描与本地文案更新。"""
+"""对标账号登记、72 小时作品扫描、本地文案更新与案例记录。"""
 from __future__ import annotations
 
 import re
@@ -9,7 +9,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Protocol
 
-from .case_store import sync_markdown_case
+from .case_store import append_case_record
 from .filtering import DEFAULT_WINDOW_HOURS, MonitorFilter
 from .markdown import (
     paragraphize_transcript,
@@ -86,11 +86,10 @@ class ReferenceMonitor:
         now_provider: Callable[[], datetime] | None = None,
         collect_func: Callable[..., dict[str, Any]] | None = None,
         account_store: MonitorAccountStore | None = None,
-        sync_to_feishu: bool = False,
-        case_sync_func: Callable[[Path], dict[str, str]] | None = None,
+        case_record_func: Callable[[Path], object] | None = None,
         monitor_filter: MonitorFilter | None = None,
     ) -> None:
-        """配置客户端、本地目录、时钟、采集核心和账号源。"""
+        """配置客户端、本地目录、时钟、采集核心、账号源和案例记录写入。"""
 
         self.client = client
         self.output_dir = Path(output_dir)
@@ -98,8 +97,7 @@ class ReferenceMonitor:
         self.now_provider = now_provider or (lambda: datetime.now(CHINA_TIMEZONE))
         self.collect_func = collect_func or collect_profile
         self.account_store = account_store
-        self.sync_to_feishu = sync_to_feishu
-        self.case_sync_func = case_sync_func or sync_markdown_case
+        self.case_record_func = case_record_func or self._append_case_record
         self.monitor_filter = monitor_filter or MonitorFilter()
 
     def record_account(self, share_url: str) -> dict[str, Any]:
@@ -138,11 +136,7 @@ class ReferenceMonitor:
         )
         existing_path = case_index.get(post.case_id)
         if existing_path is not None:
-            feishu_result = (
-                self.case_sync_func(existing_path)
-                if self.sync_to_feishu
-                else {"record_id": "", "action": "skipped"}
-            )
+            self.case_record_func(existing_path)
             return {
                 "ok": True,
                 "action": "existing",
@@ -150,8 +144,6 @@ class ReferenceMonitor:
                 "source_url": share_url,
                 "markdown": str(existing_path.resolve()),
                 "case_id": post.case_id,
-                "feishu_record_id": feishu_result["record_id"],
-                "feishu_action": feishu_result["action"],
                 "warnings": [],
             }
         if not post.is_video:
@@ -163,9 +155,9 @@ class ReferenceMonitor:
                 share_url,
                 output_dir=self.output_dir,
                 markdown_dir=self.output_dir / "文案",
-                sync_to_feishu=self.sync_to_feishu,
             )
         )
+        self.case_record_func(Path(result["markdown"]))
         result["action"] = "create"
         return result
 
@@ -274,8 +266,7 @@ class ReferenceMonitor:
         if existing_path:
             updated_at = format_datetime(now)
             refresh_monitor_metrics(existing_path, post, updated_at)
-            if self.sync_to_feishu:
-                self.case_sync_func(existing_path)
+            self.case_record_func(existing_path)
             summary.updated += 1
             return
         if not post.is_video:
@@ -287,6 +278,7 @@ class ReferenceMonitor:
         ready_post = self._ensure_media(post)
         result = self._collect_new(ready_post)
         case_index[post.case_id] = Path(result["markdown"])
+        self.case_record_func(Path(result["markdown"]))
         summary.added += 1
 
     def _ensure_media(self, post: MonitorPost) -> MonitorPost:
@@ -317,8 +309,16 @@ class ReferenceMonitor:
             output_dir=self.output_dir,
             markdown_dir=material_dir,
             filename_stem=filename_stem,
-            sync_to_feishu=self.sync_to_feishu,
             markdown_renderer=renderer,
+        )
+
+    def _append_case_record(self, markdown_path: Path) -> None:
+        """把案例 Markdown 的最新内容追加到项目根 `_records/monitor.case.jsonl`。"""
+
+        append_case_record(
+            markdown_path,
+            self.output_dir.parent,
+            ensure_china_time(self.now_provider()),
         )
 
 

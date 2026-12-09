@@ -84,23 +84,23 @@ class ProjectConfigTests(unittest.TestCase):
 
         config = load_config(project_root() / "不存在.env", environ={})
         self.assertEqual(config.tikhub_base_url, DEFAULT_TIKHUB_BASE_URL)
-        self.assertEqual(config.storage_backend, "local")
         with self.assertRaisesRegex(RuntimeError, "TIKHUB_API_KEY"):
             require_tikhub_config(config)
 
-    def test_storage_backend_accepts_feishu_and_rejects_unknown_values(self) -> None:
-        """存储模式只能是 local 或 feishu，避免误拼写后写错数据源。"""
+    def test_legacy_feishu_backend_is_rejected_with_guidance(self) -> None:
+        """旧 .env 仍配置飞书模式时明确报错；local 或未配置照常运行。"""
 
-        config = load_config(
-            project_root() / "不存在.env",
-            environ={"ARTICLEMONITOR_STORAGE_BACKEND": " FeiShu "},
-        )
-        self.assertEqual(config.storage_backend, "feishu")
-
-        with self.assertRaisesRegex(ValueError, "ARTICLEMONITOR_STORAGE_BACKEND"):
+        self.assertEqual(
             load_config(
                 project_root() / "不存在.env",
-                environ={"ARTICLEMONITOR_STORAGE_BACKEND": "both"},
+                environ={"ARTICLEMONITOR_STORAGE_BACKEND": " Local "},
+            ).tikhub_base_url,
+            "https://api.tikhub.dev",
+        )
+        with self.assertRaisesRegex(ValueError, "已不再支持飞书模式"):
+            load_config(
+                project_root() / "不存在.env",
+                environ={"ARTICLEMONITOR_STORAGE_BACKEND": "feishu"},
             )
 
     def test_dotenv_can_supply_subprocess_tools_without_overriding_process(self) -> None:
