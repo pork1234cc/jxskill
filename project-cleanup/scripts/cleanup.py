@@ -63,8 +63,11 @@ def norm(text: str) -> str:
     return text.replace("/", "\\").lower() if os.name == "nt" else text
 
 
-def running_commands() -> list[str]:
-    """所有进程的命令行，用来判断目录是否正在被使用。"""
+NO_PROCESS = "取不到进程命令行，“在用（进程）”保护无效，正在用的目录也可能被列为可删"
+
+
+def running_commands() -> list[str] | None:
+    """所有进程的命令行，用来判断目录是否正在被使用；取不到时返回 None。"""
     if os.name == "nt":
         cmd = [
             "powershell", "-NoProfile", "-Command",
@@ -76,10 +79,14 @@ def running_commands() -> list[str]:
     else:
         cmd = ["ps", "-eo", "args"]
     try:
-        out = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=60, check=False).stdout
+        result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
-        return []
-    return [norm(line) for line in (out or "").splitlines() if line.strip()]
+        return None
+    lines = [norm(line) for line in (result.stdout or "").splitlines() if line.strip()]
+    # 至少有本进程自己，一行都没有说明没取到
+    if result.returncode != 0 or not lines:
+        return None
+    return lines
 
 
 def in_use(path: Path, commands: list[str]) -> bool:
@@ -164,7 +171,12 @@ def _name(path: str) -> str:
 
 def scan(root: Path, commands: list[str] | None = None, tracked: set[str] | None = None) -> dict:
     root = root.absolute()
-    commands = running_commands() if commands is None else commands
+    warnings: list[str] = []
+    if commands is None:
+        commands = running_commands()
+        if commands is None:
+            warnings.append("取不到进程命令行，正在用的目录不会标 ★在用")
+            commands = []
     tracked = tracked_paths(root) if tracked is None else tracked
 
     dirs: list[str] = []
@@ -325,6 +337,7 @@ def scan(root: Path, commands: list[str] | None = None, tracked: set[str] | None
         "root": str(root),
         "total": sizes[""],
         "skipped": sorted(skipped),
+        "warnings": warnings,
         "overview": [asdict(e) for e in overview],
         "findings": [asdict(f) for f in findings],
     }
@@ -341,6 +354,7 @@ KIND_ORDER = ["series", "build", "backup", "large", "log", "cache"]
 
 def render_scan(report: dict, limit: int = 30) -> str:
     lines = [f"项目：{report['root']}（已扫 {human(report['total'])}）"]
+    lines.extend(f"警告：{w}" for w in report.get("warnings", []))
     if report["skipped"]:
         lines.append("未扫描：" + "、".join(report["skipped"]))
     lines.append("\n== 概览 ==")
@@ -378,15 +392,98 @@ class Item:
     reason: str
 
 
+class ConfigError(ValueError):
+    """cleanup.toml 写错了；遇到时什么都不删。"""
+
+
+TOP_KEYS = {"root", "health", "protect", "protect_json", "rule"}
+RULE_KEYS = {"name", "paths", "exclude", "only", "contains", "group", "keep", "older_than_days", "review", "refs"}
+PROTECT_JSON_KEYS = {"glob", "key", "base"}
+
+
 def load_config(path: Path) -> tuple[Path, dict]:
-    with path.open("rb") as fh:
-        cfg = tomllib.load(fh)
-    return (path.parent / cfg.get("root", ".")).resolve(), cfg
+    try:
+        with path.open("rb") as fh:
+            cfg = tomllib.load(fh)
+    except OSError as exc:
+        raise ConfigError(f"读不了配置文件 {path}：{exc}") from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"配置文件格式不对：{exc}") from exc
+    if not isinstance(cfg.get("root", "."), str):
+        raise ConfigError("root 要写成字符串")
+    root = (path.parent / cfg.get("root", ".")).resolve()
+    if not root.is_dir():
+        raise ConfigError(f"root 指向的目录不存在：{root}")
+    return root, cfg
 
 
 def _check_pattern(pattern: str) -> None:
     if Path(pattern).is_absolute() or ".." in Path(pattern).parts:
-        raise ValueError(f"路径规则只能写项目内的相对路径：{pattern}")
+        raise ConfigError(f"路径规则只能写项目内的相对路径：{pattern}")
+
+
+def _check_keys(table, allowed: set[str], where: str) -> None:
+    if not isinstance(table, dict):
+        raise ConfigError(f"{where} 要写成 [[...]] 表")
+    # 拼错的字段会被当成没写（例如 keep 拼错就变成一份不留），所以直接报错
+    if unknown := sorted(set(table) - allowed):
+        raise ConfigError(f"{where} 有不认识的字段：{'、'.join(unknown)}")
+
+
+def _tables(value, where: str) -> list:
+    if not isinstance(value, list):
+        raise ConfigError(f"{where} 要写成 [[{where}]] 表")
+    return value
+
+
+def _str_list(value, where: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise ConfigError(f'{where} 要写成字符串列表，例如 ["dist/*"]')
+    return value
+
+
+def check_config(cfg: dict) -> None:
+    """检查规则写法，写错时抛 ConfigError。"""
+    _check_keys(cfg, TOP_KEYS, "配置文件")
+    _str_list(cfg.get("health", []), "health")
+    for g in _str_list(cfg.get("protect", []), "protect"):
+        _check_pattern(g)
+    for spec in _tables(cfg.get("protect_json", []), "protect_json"):
+        _check_keys(spec, PROTECT_JSON_KEYS, "protect_json")
+        for key in ("glob", "key"):
+            if not isinstance(spec.get(key), str) or not spec[key]:
+                raise ConfigError(f"protect_json 缺少 {key}")
+        if not isinstance(spec.get("base", ""), str):
+            raise ConfigError("protect_json 的 base 要写成字符串")
+        _check_pattern(spec["glob"])
+    names: set[str] = set()
+    for rule in _tables(cfg.get("rule", []), "rule"):
+        _check_keys(rule, RULE_KEYS, "[[rule]]")
+        name = rule.get("name")
+        if not isinstance(name, str) or not name:
+            raise ConfigError("每条 [[rule]] 都要有 name")
+        if name in names:
+            raise ConfigError(f"规则名重复：{name}")
+        names.add(name)
+        if not rule.get("paths"):
+            raise ConfigError(f"规则「{name}」缺少 paths")
+        for key in ("paths", "exclude", "refs"):
+            for p in _str_list(rule.get(key, []), f"规则「{name}」的 {key}"):
+                _check_pattern(p)
+        keep, days = rule.get("keep", 0), rule.get("older_than_days", 0)
+        if type(keep) is not int or keep < 0:
+            raise ConfigError(f"规则「{name}」的 keep 要写成不小于 0 的整数")
+        if type(days) not in (int, float) or days < 0:
+            raise ConfigError(f"规则「{name}」的 older_than_days 要写成不小于 0 的数")
+        if rule.get("only") not in (None, "dir", "file"):
+            raise ConfigError(f'规则「{name}」的 only 只能是 "dir" 或 "file"')
+        if not isinstance(rule.get("contains", ""), str) or not isinstance(rule.get("review", False), bool):
+            raise ConfigError(f"规则「{name}」的 contains 要写成字符串，review 要写成 true/false")
+        if "group" in rule:
+            try:
+                re.compile(rule["group"])
+            except (re.error, TypeError) as exc:
+                raise ConfigError(f"规则「{name}」的 group 不是有效的正则：{exc}") from exc
 
 
 def _json_value(data, key: str):
@@ -412,21 +509,46 @@ def protected_paths(root: Path, cfg: dict) -> list[Path]:
     return paths
 
 
-def _protect_reason(path: Path, rel: str, globs: list[str], held: list[Path], commands: list[str]) -> str:
+def _protect_reason(path: Path, rel: str, globs: list[str], held: list[Path], commands: list[str],
+                    tracked: set[str]) -> str:
+    if (rel.lower() if os.name == "nt" else rel) in tracked:
+        return "git 跟踪"
+    parts = rel.split("/")
     for g in globs:
-        base = g.split("*", 1)[0].rstrip("/")
-        if fnmatch.fnmatch(rel, g) or (base and (base == rel or base.startswith(rel + "/"))):
+        # 自己或任一上级目录被保护：受保护目录里的东西一起保护
+        if any(fnmatch.fnmatch("/".join(parts[:i]), g) for i in range(1, len(parts) + 1)):
             return f"受保护（{g}）"
+        base = re.split(r"[*?\[]", g, maxsplit=1)[0].rstrip("/")
+        if base and (base == rel or base.startswith(rel + "/")):
+            return f"含受保护路径（{g}）"
     for p in held:
         if p == path or path in p.parents or p in path.parents:
             return "在用（记录）"
     if in_use(path, commands):
         return "在用（进程）"
+    return _inner_reason(path, rel, globs)
+
+
+def _inner_reason(path: Path, rel: str, globs: list[str]) -> str:
+    """目录里有 .git、node_modules、虚拟环境或受保护的路径时不整删，返回原因。"""
+    if not path.is_dir() or path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+        return ""
+    for base, dirs, files in os.walk(path):
+        here = Path(base).relative_to(path).as_posix()
+        prefix = rel if here == "." else f"{rel}/{here}"
+        for name in dirs + files:
+            sub = f"{prefix}/{name}"
+            # worktree 和子模块里的 .git 是文件
+            if name in SKIP_DIRS or (name in dirs and Path(base, name, "pyvenv.cfg").is_file()):
+                return f"内含 {sub}"
+            for g in globs:
+                if fnmatch.fnmatch(sub, g):
+                    return f"含受保护路径（{g}）"
     return ""
 
 
 def _never(root: Path, path: Path) -> bool:
-    """.git、node_modules、虚拟环境及其里面的东西，任何规则都不碰。"""
+    """.git、node_modules、虚拟环境及其里面的东西，任何规则都不碰；含有它们的目录由 _inner_reason 保留。"""
     rel = path.relative_to(root)
     if any(part in SKIP_DIRS for part in rel.parts):
         return True
@@ -438,8 +560,13 @@ def _never(root: Path, path: Path) -> bool:
     return False
 
 
-def plan(root: Path, cfg: dict, commands: list[str] | None = None) -> list[Item]:
-    commands = running_commands() if commands is None else commands
+def plan(root: Path, cfg: dict, commands: list[str] | None = None, tracked: set[str] | None = None) -> list[Item]:
+    """commands 不传时现取，取不到按空处理（run 会先取并拦住 --apply）；tracked 不传时读 git。"""
+    check_config(cfg)
+    commands = (running_commands() or []) if commands is None else commands
+    tracked = tracked_paths(root) if tracked is None else tracked
+    if os.name == "nt":
+        tracked = {t.lower() for t in tracked}
     globs = list(cfg.get("protect", []))
     held = protected_paths(root, cfg)
     seen: set[str] = set()
@@ -481,12 +608,19 @@ def plan(root: Path, cfg: dict, commands: list[str] | None = None) -> list[Item]
                     action, reason = "keep", f"最新 {keep} 份内"
                 elif days and now - mtime_of(p) < days * 86400:
                     action, reason = "keep", f"未满 {days:g} 天"
-                elif why := _protect_reason(p, rel, globs, held, commands):
+                elif why := _protect_reason(p, rel, globs, held, commands, tracked):
                     action, reason = "keep", why
+                elif rule.get("review"):
+                    action, reason = "review", "需人工确认"
                 else:
-                    action, reason = ("review", "需人工确认") if rule.get("review") else ("delete", "")
+                    action, reason = "delete", _delete_reason(keep, days)
                 items.append(Item(name, p, rel, size_of(p) if action != "keep" else 0, action, reason))
     return items
+
+
+def _delete_reason(keep: int, days: float) -> str:
+    parts = ([f"超出保留的最新 {keep} 份"] if keep else []) + ([f"超过 {days:g} 天"] if days else [])
+    return "，".join(parts) or "匹配规则"
 
 
 def _force(func, path, _exc) -> None:
@@ -513,13 +647,34 @@ def remove(path: Path) -> None:
             path.unlink()
 
 
+def _ref_marks(names: list[str]) -> list[re.Pattern]:
+    return [re.compile(r"(?<![\w.-])" + re.escape(n) + r"(?![\w.-])") for n in names]
+
+
+def ref_hits(file: Path, names: list[str]) -> list[str]:
+    """文件里引用这些名字的行，也就是 clean_refs 会删掉的行，供 dry-run 预览。"""
+    if not file.is_file() or not names:
+        return []
+    marks = _ref_marks(names)
+    return [line for line in file.read_bytes().decode("utf-8").splitlines() if any(m.search(line) for m in marks)]
+
+
+def preview_refs(root: Path, cfg: dict, items: list[Item]) -> list[str]:
+    lines = []
+    for rule in cfg.get("rule", []):
+        names = [i.path.name for i in items if i.rule == rule["name"] and i.action == "delete"]
+        for ref in rule.get("refs", []):
+            lines.extend(f"  {ref}：{line.strip()}" for line in ref_hits(root / ref, names))
+    return lines
+
+
 def clean_refs(file: Path, names: list[str]) -> int:
     """删掉文件里引用这些名字的行；JSON 顺手去掉因此多出来的结尾逗号。返回删掉的行数。"""
     if not file.is_file() or not names:
         return 0
     raw = file.read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in raw else "\n"
-    marks = [re.compile(r"(?<![\w.-])" + re.escape(n) + r"(?![\w.-])") for n in names]
+    marks = _ref_marks(names)
     lines = raw.split(newline)
     kept = [line for line in lines if not any(m.search(line) for m in marks)]
     if len(kept) == len(lines):
@@ -564,7 +719,6 @@ def apply(root: Path, cfg: dict, items: list[Item]) -> tuple[int, list[str], int
     refs = 0
     for rule in cfg.get("rule", []):
         for ref in rule.get("refs", []):
-            _check_pattern(ref)
             refs += clean_refs(root / ref, deleted.get(rule["name"], []))
     return freed, failed, refs
 
@@ -574,8 +728,8 @@ def render_plan(items: list[Item]) -> str:
     for rule in dict.fromkeys(i.rule for i in items):
         group = [i for i in items if i.rule == rule]
         lines.append(f"\n== {rule} ==")
-        for action, label in (("delete", "删除"), ("review", "待确认")):
-            lines.extend(f"  {label}  {human(i.size):>8}  {i.rel}" for i in group if i.action == action)
+        lines.extend(f"  删除  {human(i.size):>8}  {i.rel}  {i.reason}" for i in group if i.action == "delete")
+        lines.extend(f"  待确认  {human(i.size):>8}  {i.rel}" for i in group if i.action == "review")
         routine: dict[str, int] = {}
         for i in group:
             if i.action != "keep":
@@ -588,17 +742,34 @@ def render_plan(items: list[Item]) -> str:
     return "\n".join(lines)
 
 
+# 退出码：0 正常；1 有删除失败；2 删完服务检查不通过；3 配置或参数错误；4 取不到进程列表，拒绝 --apply。3、4 时什么都没删。
+EXIT_OK, EXIT_FAILED, EXIT_UNHEALTHY, EXIT_CONFIG, EXIT_NO_PROCESS = 0, 1, 2, 3, 4
+
+
 def run(config: Path, do_apply: bool, quiet: bool) -> int:
-    root, cfg = load_config(config)
-    items = plan(root, cfg)
+    try:
+        root, cfg = load_config(config)
+        check_config(cfg)
+        commands = running_commands()
+        items = plan(root, cfg, commands or [])
+    except ConfigError as exc:
+        print(f"配置错误，没有删除任何东西：{exc}")
+        return EXIT_CONFIG
     todo = [i for i in items if i.action == "delete"]
     review = [i for i in items if i.action == "review"]
     total = sum(i.size for i in todo)
     if not quiet:
         print(f"项目：{root}{render_plan(items)}")
+        if ref_lines := preview_refs(root, cfg, todo):
+            print("\n== 引用文件里会一起删掉的行 ==\n" + "\n".join(ref_lines))
+    if commands is None:
+        if do_apply:
+            print(f"清理：未执行，{NO_PROCESS}。")
+            return EXIT_NO_PROCESS
+        print(f"\n警告：{NO_PROCESS}；不能 --apply。")
     if not do_apply:
         print(f"\n将删除 {len(todo)} 项，可腾出 {human(total)}；待人工确认 {len(review)} 项。加 --apply 执行。")
-        return 0
+        return EXIT_OK
     freed, failed, refs = apply(root, cfg, items)
     health = check_health(cfg.get("health", [])) if todo else []
     bad = [f"{u} → {code or '连不上'}" for u, code in health if not code or code >= 400]
@@ -612,7 +783,7 @@ def run(config: Path, do_apply: bool, quiet: bool) -> int:
         print(f"  删除失败 {line}")
     for line in bad:
         print(f"  服务异常 {line}")
-    return 2 if bad else 1 if failed else 0
+    return EXIT_UNHEALTHY if bad else EXIT_FAILED if failed else EXIT_OK
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -625,7 +796,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--config", default="cleanup.toml")
     r.add_argument("--apply", action="store_true")
     r.add_argument("--quiet", action="store_true", help="只输出一行结果，供重启、打包脚本调用")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        # 参数写错时 argparse 默认退出码 2，会和“服务检查不通过”混淆
+        return EXIT_CONFIG if exc.code else EXIT_OK
     if args.cmd == "scan":
         report = scan(Path(args.root))
         print(json.dumps(report, ensure_ascii=False, indent=1) if args.json else render_scan(report))

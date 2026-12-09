@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import cleanup
 
 DAY = 86400
+REAL_RUNNING_COMMANDS = cleanup.running_commands
 
 
 def make(path: Path, size: int = 10, age_days: float = 0) -> Path:
@@ -113,7 +114,9 @@ paths = ["dist/*"]
 group = '\\d{8}-\\d{6}'
 keep = 1
 '''))
-    result = actions(cleanup.plan(root, cfg, commands=[]))
+    items = cleanup.plan(root, cfg, commands=[])
+    result = actions(items)
+    assert {i.reason for i in items if i.action == "delete"} == {"超出保留的最新 1 份"}
     assert result["dist/portable-20261103-142434"] == "keep"
     assert result["dist/setup-20261103-142434.exe"] == "keep"
     assert result["dist/portable-20261027-124259"] == "delete"
@@ -201,6 +204,110 @@ paths = ["../*"]
         cleanup.plan(root, cfg, commands=[])
 
 
+def test_plan_protect_covers_descendants_and_ancestors(tmp_path):
+    make(tmp_path / "storage" / "orders" / "a.bak")
+    make(tmp_path / "data" / "x" / "photos" / "1.png")
+    make(tmp_path / "data" / "y" / "tmp.bin")
+    root, cfg = cleanup.load_config(write_config(tmp_path, '''
+protect = ["storage/orders", "**/photos/**"]
+
+[[rule]]
+name = "备份"
+paths = ["**/*.bak"]
+
+[[rule]]
+name = "数据"
+paths = ["data/*"]
+'''))
+    items = cleanup.plan(root, cfg, commands=[])
+    result = actions(items)
+    assert result["storage/orders/a.bak"] == "keep"  # 受保护目录里的东西
+    assert result["data/x"] == "keep"  # 里面有受保护的东西，不能整删
+    assert result["data/y"] == "delete"
+    assert (root / "data" / "x").exists()
+
+
+def test_plan_keeps_dirs_holding_git_venv_node_modules(tmp_path):
+    make(tmp_path / "work" / "a" / ".git" / "HEAD")
+    make(tmp_path / "work" / "b" / "env" / "pyvenv.cfg")
+    make(tmp_path / "work" / "c" / "web" / "node_modules" / "x.js")
+    make(tmp_path / "work" / "d" / ".git")  # git worktree 里 .git 是文件
+    make(tmp_path / "work" / "e" / "junk.txt")
+    root, cfg = cleanup.load_config(write_config(tmp_path, '''
+[[rule]]
+name = "工作目录"
+paths = ["work/*"]
+'''))
+    assert actions(cleanup.plan(root, cfg, commands=[])) == {
+        "work/a": "keep", "work/b": "keep", "work/c": "keep", "work/d": "keep", "work/e": "delete",
+    }
+
+
+def test_plan_skips_git_tracked(tmp_path):
+    make(tmp_path / "out" / "a.log")
+    make(tmp_path / "out" / "b.log")
+    make(tmp_path / "keep" / "c.txt")
+    root, cfg = cleanup.load_config(write_config(tmp_path, '''
+[[rule]]
+name = "输出"
+paths = ["out/*", "keep"]
+'''))
+    items = cleanup.plan(root, cfg, commands=[], tracked={"out", "out/a.log", "keep", "keep/c.txt"})
+    assert actions(items) == {"out/a.log": "keep", "out/b.log": "delete", "keep": "keep"}
+    assert {i.rel: i.reason for i in items}["out/a.log"] == "git 跟踪"
+
+
+def test_running_commands_failure_returns_none(monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise OSError("不能运行")
+
+    monkeypatch.setattr(cleanup.subprocess, "run", broken)
+    assert REAL_RUNNING_COMMANDS() is None
+
+
+def test_run_refuses_apply_without_process_list(tmp_path, monkeypatch, capsys):
+    make(tmp_path / "logs" / "old.log", age_days=40)
+    config = write_config(tmp_path, '''
+[[rule]]
+name = "日志"
+paths = ["logs/*"]
+''')
+    monkeypatch.setattr(cleanup, "running_commands", lambda: None)
+    assert cleanup.run(config, do_apply=False, quiet=False) == 0
+    assert "取不到进程" in capsys.readouterr().out
+    assert cleanup.run(config, do_apply=True, quiet=True) == 4
+    assert (tmp_path / "logs" / "old.log").exists()
+    assert "取不到进程" in capsys.readouterr().out
+    report = cleanup.scan(tmp_path, tracked=set())
+    assert report["warnings"] and "取不到进程" in cleanup.render_scan(report)
+
+
+@pytest.mark.parametrize("text", [
+    None,  # 配置文件不存在
+    "not toml [[",
+    '[[rule]]\nname = "x"\npaths = "dist/*"\n',  # 写成字符串会被逐字符当规则
+    '[[rule]]\nname = "x"\npaths = ["dist/*"]\nkepp = 2\n',  # 字段拼错，keep 会变成 0
+    '[[rule]]\nname = "x"\npaths = ["../*"]\n',
+    '[[rule]]\nname = "x"\npaths = ["dist/*"]\ngroup = "("\n',
+    'root = "nowhere"\n',
+])
+def test_run_config_error_exit_code(tmp_path, text, capsys):
+    make(tmp_path / "dist" / "a.txt")
+    config = tmp_path / "missing.toml" if text is None else write_config(tmp_path, text)
+    assert cleanup.run(config, do_apply=True, quiet=True) == 3
+    assert (tmp_path / "dist" / "a.txt").exists()
+    assert "配置错误" in capsys.readouterr().out
+
+
+def test_example_config_is_valid():
+    example = Path(cleanup.__file__).with_name("cleanup.example.toml")
+    cleanup.check_config(cleanup.tomllib.loads(example.read_text(encoding="utf-8")))
+
+
+def test_main_bad_arguments_exit_code():
+    assert cleanup.main(["run", "--bogus"]) == 3
+
+
 def test_run_dry_run_deletes_nothing_and_apply_cleans_refs(tmp_path, capsys):
     make_dir(tmp_path / "front" / ".next-old", 3)
     make_dir(tmp_path / "front" / ".next-new", 1)
@@ -218,7 +325,11 @@ refs = ["front/tsconfig.json"]
 ''')
     assert cleanup.run(config, do_apply=False, quiet=False) == 0
     assert (tmp_path / "front" / ".next-old").exists()
-    assert "加 --apply 执行" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "加 --apply 执行" in out
+    # dry-run 要预览 refs 里会删掉的行，且只预览要删的那一行
+    assert '".next-old/types/**/*.ts"' in out
+    assert '".next-new/types/**/*.ts"' not in out
 
     assert cleanup.run(config, do_apply=True, quiet=True) == 0
     assert not (tmp_path / "front" / ".next-old").exists()

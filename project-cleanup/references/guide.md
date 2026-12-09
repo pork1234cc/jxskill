@@ -20,7 +20,7 @@ python cleanup.py run --config cleanup.toml --apply          # 真删，删完�
 python cleanup.py run --config cleanup.toml --apply --quiet  # 只输出一行结果，供重启、打包脚本调用
 ```
 
-**scan** 把候选分成几类，并标出哪些正在被进程用（★在用）、哪些在 git 里（[git]）：
+**scan** 把候选分成几类，并标出哪些正在被进程用（★在用）。git 跟踪的文件、含跟踪文件的目录不归入任何类别，只在概览和未归类大目录的明细里标 [git]，所以误提交的垃圾要另外用 `git ls-files` 找。取不到进程命令行时输出开头有警告，★在用 标记不可靠：
 
 | 类别 | 认法 |
 |---|---|
@@ -31,15 +31,28 @@ python cleanup.py run --config cleanup.toml --apply --quiet  # 只输出一行�
 | 日志 | 攒了 3 个以上或合计 1M 以上日志的目录 |
 | 缓存 | `__pycache__`、`.pytest_cache`、`.ruff_cache` 等 |
 
-`.git`、`node_modules`、虚拟环境（含 `pyvenv.cfg` 的目录）不扫描，也不会被任何规则删除。
+`.git`、`node_modules`、虚拟环境（含 `pyvenv.cfg` 的目录）不扫描，也不会被任何规则删除；里面含有它们的目录（包括 `.git` 是文件的 worktree、子模块）也不会被整删。
 
 **run** 读 `cleanup.toml`，字段见 `cleanup.example.toml`。规则要点：
 
 - 每条规则匹配到的东西按修改时间新到旧排，前 `keep` 份保留；`group` 让同一版本的多个文件一起算。
 - `older_than_days` 未满天数的保留；`review = true` 的只列出来不删。
-- 在用的一律保留：进程命令行里出现的、`protect` 列出的、`protect_json` 从记录文件读出来的。
+- 一律保留：进程命令行里出现的、`protect_json` 从记录文件读出来的、git 跟踪的（含跟踪文件的目录也算）。
+- `protect` 保护匹配的路径及其下所有东西；里面含有受保护路径的上级目录也不整删（保留并写明原因），要清里面别的东西就把规则写到更细的路径。
+- dry-run 清单逐项写路径、大小、原因；`refs` 会删掉的行在“引用文件里会一起删掉的行”里预览。
 - `refs` 列出的文件里引用被删目录名的行一起删掉；JSON 文件顺手去掉多出来的结尾逗号，换行符保持原样。
-- 退出码：0 正常，1 有删除失败，2 删完服务检查不通过。
+- 配置先整体检查再动手：字段拼错、类型不对（如 `paths` 写成字符串）、路径越出项目、`root` 不存在、正则写错，都报“配置错误”且什么都不删。
+- 取不到进程命令行时，dry-run 照常出清单并给警告，`--apply` 拒绝执行。
+
+退出码：
+
+| 码 | 含义 |
+|---|---|
+| 0 | 正常（dry-run 也是 0） |
+| 1 | 有删除失败 |
+| 2 | 删完服务检查不通过 |
+| 3 | 配置或命令行参数错误，什么都没删 |
+| 4 | 取不到进程命令行，拒绝 `--apply`，什么都没删 |
 
 ## 用法
 
@@ -48,8 +61,8 @@ python cleanup.py run --config cleanup.toml --apply --quiet  # 只输出一行�
 只有要在项目里自动清理时才接入：
 
 1. 复制 `cleanup.py` 到项目的 `scripts/`，照 `cleanup.example.toml` 在项目根目录写 `cleanup.toml`，保留数量按项目情况定。
-2. 先不带 `--apply` 跑一遍，核对清单。
-3. 在重启上线、打包成功之后调用 `python scripts/cleanup.py run --apply --quiet`；前一步失败时不调用，好留着退回去用的版本。
+2. 先不带 `--apply` 跑一遍，把清单逐条给用户确认；以后每次新增或修改规则都要重新确认，自动清理只跑确认过的规则。
+3. 在重启上线、打包成功之后调用 `python scripts/cleanup.py run --apply --quiet`；前一步失败时不调用，好留着退回去用的版本。调用方按上面的退出码处理。
 
 ## 踩坑
 
