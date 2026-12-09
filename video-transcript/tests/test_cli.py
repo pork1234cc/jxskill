@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
-from datetime import datetime
 from pathlib import Path
 
 from extract_transcript import build_parser, main
-from spoken_transcript.errors import FeishuWriteError, InvalidInputError
+from spoken_transcript.errors import InvalidInputError
 from spoken_transcript.models import MediaDescriptor, Platform, TranscriptionResult
 from spoken_transcript.workflow import TranscriptJobResult
 
@@ -61,7 +61,6 @@ def test_main_writes_utf8_output_and_passes_format(tmp_path: Path, capsys: objec
             "text",
             "--output",
             str(output_path),
-            "--no-feishu",
         ],
         workflow_runner=fake_runner,
     )
@@ -77,7 +76,7 @@ def test_main_prints_transcript_when_output_is_omitted(capsys: object) -> None:
     """未指定文件时将逐字稿写到 stdout。"""
 
     exit_code = main(
-        ["--input", "https://v.douyin.com/test/", "--no-feishu"],
+        ["--input", "https://v.douyin.com/test/"],
         workflow_runner=lambda _text, **_kwargs: job_result(),
     )
 
@@ -105,7 +104,6 @@ def test_main_accepts_markdown_output(tmp_path: Path) -> None:
             "markdown",
             "--output",
             str(output_path),
-            "--no-feishu",
         ],
         workflow_runner=fake_runner,
     )
@@ -139,7 +137,6 @@ def test_main_generates_clear_markdown_filename_for_output_directory(
             "markdown",
             "--output",
             str(output_dir),
-            "--no-feishu",
         ],
         workflow_runner=fake_runner,
     )
@@ -169,7 +166,7 @@ def test_main_reads_input_from_stdin(monkeypatch: object) -> None:
         received.append(input_text)
         return job_result()
 
-    assert main(["--no-feishu"], workflow_runner=fake_runner) == 0
+    assert main([], workflow_runner=fake_runner) == 0
     assert received == ["stdin https://v.douyin.com/test/"]
 
 
@@ -191,96 +188,78 @@ def test_main_returns_one_for_domain_error(capsys: object) -> None:
     assert "Traceback" not in captured.err
 
 
-def test_main_writes_to_feishu_by_default(capsys: object) -> None:
-    """未指定开关时应默认调用飞书写入器。"""
+def test_main_saves_local_record_without_any_feishu_config(
+    tmp_path: Path,
+    monkeypatch: object,
+    capsys: object,
+) -> None:
+    """未配置任何飞书变量时应只写本地，并追加一条结构化记录。"""
 
-    calls: list[tuple[TranscriptJobResult, datetime]] = []
-
-    def fake_feishu_writer(
-        result: TranscriptJobResult,
-        *,
-        collected_at: datetime,
-    ) -> str:
-        calls.append((result, collected_at))
-        return "rec-test"
+    for name in (
+        "FEISHU_APP_ID",
+        "FEISHU_APP_SECRET",
+        "FEISHU_BITABLE_APP_TOKEN",
+        "FEISHU_BITABLE_TABLE_ID",
+    ):
+        monkeypatch.delenv(name, raising=False)  # type: ignore[attr-defined]
+    output_dir = tmp_path / "output"
 
     exit_code = main(
-        ["--input", "https://v.douyin.com/test/"],
-        workflow_runner=lambda _text, **_kwargs: job_result(),
-        feishu_writer=fake_feishu_writer,
+        ["--input", "https://v.douyin.com/test/", "--output", str(output_dir)],
+        workflow_runner=lambda _text, **_kwargs: job_result("本地文案"),
     )
 
     captured = capsys.readouterr()  # type: ignore[attr-defined]
     assert exit_code == 0
-    assert len(calls) == 1
-    assert calls[0][0].transcription.text == "CLI 逐字稿"
-    assert calls[0][1].tzinfo is not None
-    assert "飞书多维表格写入成功" in captured.err
+    assert "飞书" not in captured.err
+    assert len(list(output_dir.glob("*.md"))) == 1
+    lines = (output_dir / "_records" / "transcript.jsonl").read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[0])
+    assert record["key"] == "douyin:test-id"
+    assert record["fields"]["口播文案"] == "本地文案"
+    assert (output_dir / "_records" / "transcript.schema.json").is_file()
 
 
-def test_main_keeps_explicit_feishu_flag_compatible() -> None:
-    """保留 --feishu 参数以兼容已有命令。"""
+def test_main_writes_record_next_to_explicit_output_file(tmp_path: Path) -> None:
+    """显式输出文件时，记录写在文件所在目录的 _records。"""
 
-    calls: list[TranscriptJobResult] = []
-
-    def fake_writer(result: TranscriptJobResult, **_kwargs: object) -> str:
-        calls.append(result)
-        return "rec-compatible"
+    output_path = tmp_path / "逐字稿.md"
 
     assert (
         main(
-            ["--input", "https://v.douyin.com/test/", "--feishu"],
+            ["--input", "https://v.douyin.com/test/", "--output", str(output_path)],
             workflow_runner=lambda _text, **_kwargs: job_result(),
-            feishu_writer=fake_writer,
         )
         == 0
     )
-    assert len(calls) == 1
+    assert (tmp_path / "_records" / "transcript.jsonl").is_file()
 
 
-def test_main_does_not_write_to_feishu_with_no_feishu_flag() -> None:
-    """显式传入 --no-feishu 时不得产生外部写入。"""
+def test_main_does_not_write_record_when_printing_to_stdout(
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    """只输出到屏幕时不落任何本地文件。"""
 
-    def unexpected_writer(_result: TranscriptJobResult, **_kwargs: object) -> str:
-        raise AssertionError("不应调用飞书写入器")
+    monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+
+    assert main(
+        ["--input", "https://v.douyin.com/test/"],
+        workflow_runner=lambda _text, **_kwargs: job_result(),
+    ) == 0
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_main_still_accepts_legacy_no_feishu_flag() -> None:
+    """旧命令里的 --no-feishu 继续可用，不再有任何作用。"""
 
     assert (
         main(
             ["--input", "https://v.douyin.com/test/", "--no-feishu"],
             workflow_runner=lambda _text, **_kwargs: job_result(),
-            feishu_writer=unexpected_writer,
         )
         == 0
     )
-
-
-def test_main_keeps_local_output_when_feishu_write_fails(
-    tmp_path: Path,
-    capsys: object,
-) -> None:
-    """飞书写入失败时应保留已经成功保存的本地逐字稿。"""
-
-    output_path = tmp_path / "逐字稿.txt"
-
-    def failing_writer(_result: TranscriptJobResult, **_kwargs: object) -> str:
-        raise FeishuWriteError("飞书字段类型不兼容")
-
-    exit_code = main(
-        [
-            "--input",
-            "https://v.douyin.com/test/",
-            "--output",
-            str(output_path),
-        ],
-        workflow_runner=lambda _text, **_kwargs: job_result("已保存文案"),
-        feishu_writer=failing_writer,
-    )
-
-    captured = capsys.readouterr()  # type: ignore[attr-defined]
-    assert exit_code == 1
-    assert output_path.read_text(encoding="utf-8") == "已保存文案"
-    assert "逐字稿已保存" in captured.err
-    assert "错误: 飞书字段类型不兼容" in captured.err
 
 
 def test_main_runs_batch_file_in_order_and_deduplicates_urls(
@@ -303,15 +282,9 @@ def test_main_runs_batch_file_in_order_and_deduplicates_urls(
     )
     output_dir = tmp_path / "output"
     workflow_calls: list[str] = []
-    feishu_calls: list[str] = []
-
     def fake_runner(input_text: str, *, output_format: str) -> TranscriptJobResult:
         workflow_calls.append(input_text)
         return job_result(f"第{len(workflow_calls)}条批量文案")
-
-    def fake_writer(result: TranscriptJobResult, **_kwargs: object) -> str:
-        feishu_calls.append(result.transcription.text)
-        return f"record-{len(feishu_calls)}"
 
     exit_code = main(
         [
@@ -323,7 +296,6 @@ def test_main_runs_batch_file_in_order_and_deduplicates_urls(
             str(output_dir),
         ],
         workflow_runner=fake_runner,
-        feishu_writer=fake_writer,
     )
 
     captured = capsys.readouterr()  # type: ignore[attr-defined]
@@ -332,7 +304,12 @@ def test_main_runs_batch_file_in_order_and_deduplicates_urls(
         "https://v.douyin.com/first/",
         "https://xhslink.com/o/second",
     ]
-    assert feishu_calls == ["第1条批量文案", "第2条批量文案"]
+    records_path = output_dir / "_records" / "transcript.jsonl"
+    texts = [
+        json.loads(line)["fields"]["口播文案"]
+        for line in records_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert texts == ["第1条批量文案", "第2条批量文案"]
     assert len(list(output_dir.glob("*.md"))) == 2
     assert "总行数: 4" in captured.err
     assert "有效链接: 2" in captured.err
@@ -378,7 +355,6 @@ def test_main_continues_batch_after_one_item_fails(
             str(batch_path),
             "--output",
             str(tmp_path / "output"),
-            "--no-feishu",
         ],
         workflow_runner=fake_runner,
     )
@@ -412,7 +388,7 @@ def test_main_uses_default_output_directory_for_batch(
     batch_path.write_text("https://v.douyin.com/test/\n", encoding="utf-8")
 
     exit_code = main(
-        ["--batch-file", str(batch_path), "--no-feishu"],
+        ["--batch-file", str(batch_path)],
         workflow_runner=lambda _text, **_kwargs: job_result("默认目录文案"),
     )
 
@@ -429,7 +405,7 @@ def test_main_rejects_unsupported_batch_file_extension(
     batch_path = tmp_path / "链接.csv"
     batch_path.write_text("https://v.douyin.com/test/\n", encoding="utf-8")
 
-    exit_code = main(["--batch-file", str(batch_path), "--no-feishu"])
+    exit_code = main(["--batch-file", str(batch_path)])
 
     assert exit_code == 1
     assert "批量文件仅支持 .md 或 .txt" in capsys.readouterr().err  # type: ignore[attr-defined]

@@ -11,12 +11,11 @@ from datetime import datetime
 from pathlib import Path
 
 from spoken_transcript.errors import TranscriptError
-from spoken_transcript.feishu import FeishuBitableClient, FeishuBitableConfig
 from spoken_transcript.input_parser import extract_first_url
+from spoken_transcript.records import TRANSCRIPT_SCHEMA, LocalRecordStore, transcript_fields
 from spoken_transcript.workflow import TranscriptJobResult, run_transcript_job
 
 WorkflowRunner = Callable[..., TranscriptJobResult]
-FeishuWriter = Callable[..., str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,20 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
         or "markdown",
         help="输出格式，默认使用 markdown",
     )
-    feishu_group = parser.add_mutually_exclusive_group()
-    feishu_group.add_argument(
-        "--feishu",
-        dest="feishu",
-        action="store_true",
-        default=True,
-        help="将提取结果按字段写入飞书多维表格（默认开启）",
-    )
-    feishu_group.add_argument(
-        "--no-feishu",
-        dest="feishu",
-        action="store_false",
-        help="本次提取不写入飞书多维表格",
-    )
+    # 兼容旧命令，已不再写飞书
+    parser.add_argument("--no-feishu", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 
@@ -244,28 +231,15 @@ def _print_metadata(result: TranscriptJobResult) -> None:
     print(" | ".join(fields), file=sys.stderr)
 
 
-def _write_feishu_record(
-    result: TranscriptJobResult,
-    *,
-    collected_at: datetime,
-) -> str:
-    """从环境加载飞书配置并写入一条多维表格记录。"""
-
-    client = FeishuBitableClient(FeishuBitableConfig.from_env())
-    return client.write_transcript(result, collected_at=collected_at)
-
-
 def _run_single_input(
     input_text: str,
     *,
     output_format: str,
     output_path: Path | None,
-    feishu_enabled: bool,
     workflow_runner: WorkflowRunner,
-    feishu_writer: FeishuWriter,
     avoid_output_collision: bool = False,
 ) -> None:
-    """执行一条输入，并完成本地输出和可选飞书写入。"""
+    """执行一条输入，保存逐字稿并在同目录追加本地记录。"""
 
     collected_at = datetime.now().astimezone()
     result = workflow_runner(input_text, output_format=output_format)
@@ -283,9 +257,10 @@ def _run_single_input(
             resolved_output_path = _avoid_output_collision(resolved_output_path)
         _write_output(resolved_output_path, result.rendered_text)
         print(f"逐字稿已保存: {resolved_output_path}", file=sys.stderr)
-    if feishu_enabled:
-        feishu_writer(result, collected_at=collected_at)
-        print("飞书多维表格写入成功", file=sys.stderr)
+        LocalRecordStore(resolved_output_path.parent, TRANSCRIPT_SCHEMA).append(
+            transcript_fields(result, collected_at),
+            updated_at=collected_at,
+        )
 
 
 def _run_batch(
@@ -293,9 +268,7 @@ def _run_batch(
     *,
     output_format: str,
     output_path: Path | None,
-    feishu_enabled: bool,
     workflow_runner: WorkflowRunner,
-    feishu_writer: FeishuWriter,
 ) -> int:
     """按文件顺序执行批量任务，单条失败后继续处理。"""
 
@@ -311,9 +284,7 @@ def _run_batch(
                 item.input_text,
                 output_format=output_format,
                 output_path=output_dir,
-                feishu_enabled=feishu_enabled,
                 workflow_runner=workflow_runner,
-                feishu_writer=feishu_writer,
                 avoid_output_collision=True,
             )
         except (TranscriptError, ValueError, OSError) as error:
@@ -338,7 +309,6 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     workflow_runner: WorkflowRunner = run_transcript_job,
-    feishu_writer: FeishuWriter = _write_feishu_record,
 ) -> int:
     """运行三平台逐字稿提取命令。"""
 
@@ -352,17 +322,13 @@ def main(
                 args.batch_file,
                 output_format=args.format,
                 output_path=args.output,
-                feishu_enabled=args.feishu,
                 workflow_runner=workflow_runner,
-                feishu_writer=feishu_writer,
             )
         _run_single_input(
             _input_text(args, parser),
             output_format=args.format,
             output_path=args.output,
-            feishu_enabled=args.feishu,
             workflow_runner=workflow_runner,
-            feishu_writer=feishu_writer,
         )
     except (TranscriptError, ValueError, OSError) as error:
         print(f"错误: {error}", file=sys.stderr)

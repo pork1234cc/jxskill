@@ -51,10 +51,6 @@ class TranscriptionError(TranscriptError):
     """Qwen ASR 请求或响应解析失败。"""
 
 
-class FeishuWriteError(TranscriptError):
-    """飞书多维表格配置、鉴权、字段同步或记录写入失败。"""
-
-
 class CleanupError(TranscriptError):
     """任务临时文件清理失败。"""
 
