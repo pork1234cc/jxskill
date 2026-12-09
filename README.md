@@ -137,7 +137,7 @@ foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","desktop
 node --test ai-fixed-proxy/tests/extension.test.cjs
 ```
 
-每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。当前共 391 项测试：监控 104、逐字稿 87、小红书 46、飞书 53、AI 26、比特浏览器 22、桌面界面 18、九宫格 15、项目清理 11、代理脚本 9。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
+每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。当前共 433 项测试：监控 106、逐字稿 94、小红书 53、飞书 54、AI 27、比特浏览器 25、桌面界面 18、九宫格 18、项目清理 25、代理脚本 13。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
 
 ## 相关项目
 
