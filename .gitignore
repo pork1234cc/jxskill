@@ -31,3 +31,6 @@ CLAUDE.md
 MIGRATION.md
 **/docs/DESIGN.md
 /video-reference-monitor/小红书笔记-SKILL介绍.md
+
+# 本地项目级 Skill 链接（如 money-keywords）
+.claude/
