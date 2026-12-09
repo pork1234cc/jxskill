@@ -420,15 +420,19 @@ def material_filename_stem(material_dir: Path, post: MonitorPost) -> str:
 
 
 def refresh_monitor_metrics(path: Path, post: MonitorPost, updated_at: str) -> None:
-    """只更新四项互动数据和数据更新时间，不触碰逐字稿。"""
+    """只更新四项互动数据和数据更新时间，不触碰逐字稿。
 
-    updates = {
+    列表接口缺某项指标（None）时保留 Markdown 原值，不清空也不补空行。
+    """
+
+    candidates: dict[str, Any] = {
         "数据更新时间": updated_at,
         "点赞": post.like_count,
         "收藏": post.fav_count,
         "评论": post.comment_count,
         "转发": post.forward_count,
     }
+    updates = {label: value for label, value in candidates.items() if value is not None}
     lines = path.read_text(encoding="utf-8-sig").splitlines()
     seen: set[str] = set()
     for index, line in enumerate(lines):

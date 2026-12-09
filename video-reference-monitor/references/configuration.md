@@ -4,7 +4,7 @@
 
 环境根统一保存 `.env`、`.venv/` 和 `.cache/ms-playwright/`。`scripts/bootstrap.ps1` 使用同一定位规则，已有 `.env` 不覆盖。Python 运行包和 Node 依赖仍来自当前 Skill，账号、素材、案例及临时媒体仍写入当前 Skill 目录。
 
-CLI `--env-file` 可以指向 Skill 内文件，或精确指向已声明环境根的 `.env`；这不会放开其他父目录文件的读取或业务数据的写入权限。`PLAYWRIGHT_BROWSERS_PATH` 建议填写环境根缓存的绝对路径，避免切换工作目录后失效。
+CLI `--env-file` 可以指向 Skill 内文件，或精确指向已声明环境根的 `.env`；这不会放开其他父目录文件的读取或业务数据的写入权限。`PLAYWRIGHT_BROWSERS_PATH` 必须填写环境根 `.cache/ms-playwright` 的绝对路径（`bootstrap.ps1` 把 Chromium 安装在这里）；相对路径会随工作目录变化而失效。
 
 ## 基础配置
 

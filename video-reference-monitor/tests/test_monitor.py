@@ -515,6 +515,36 @@ class MonitorWorkflowTests(unittest.TestCase):
         self.assertIn("| 数据更新时间 | 2026-08-26 12:00:00 |", updated)
         self.assertIn("保留正文", updated)
 
+    def test_refresh_keeps_existing_metric_when_list_value_missing(self) -> None:
+        """列表接口缺某项指标时，刷新应保留 Markdown 原值，不得清空。"""
+
+        client = FakeClient()
+        post = replace(make_post("missing-metric", 1), fav_count=None, comment_count=None)
+        client.pages[("sec001", "normal", "")] = PostPage((post,), False, "")
+        with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
+            root = Path(temp_value)
+            case_path = root / "3-对标案例" / "文案" / f"{post.case_id}.md"
+            case_path.parent.mkdir(parents=True)
+            case_path.write_text(
+                "# 原文\n\n## 基础信息\n\n| 字段 | 内容 |\n|---|---|\n"
+                f"| 案例 ID | {post.case_id} |\n| 点赞 | 99 |\n| 收藏 | 88 |\n"
+                "\n## 清洗逐字稿\n\n保留正文\n",
+                encoding="utf-8",
+            )
+            summary = ReferenceMonitor(
+                client,
+                root / "3-对标案例",
+                now_provider=lambda: NOW,
+                collect_func=FakeCollector(),
+            ).monitor_account(client.account)
+            updated = case_path.read_text(encoding="utf-8")
+
+        self.assertEqual(summary.updated, 1)
+        self.assertIn("| 点赞 | 200 |", updated)
+        self.assertIn("| 收藏 | 88 |", updated)
+        self.assertNotIn("| 评论 |", updated)
+        self.assertIn("| 转发 | 500 |", updated)
+
     def test_record_failure_keeps_local_case_and_retries_next_round(self) -> None:
         """案例记录写入失败不得删除本地案例，下轮应跳过 ASR 并再次写入。"""
 
@@ -755,6 +785,39 @@ class MonitorWorkflowTests(unittest.TestCase):
         self.assertEqual(Path(result["markdown"]), existing_path.resolve())
         self.assertNotIn("feishu_action", result)
         collector.assert_not_called()
+
+    def test_manual_extract_record_failure_is_filled_on_rerun(self) -> None:
+        """新文案已落盘但记录写入失败时，重跑应命中已有文件并补写记录，不重复 ASR。"""
+
+        client = FakeClient()
+        post = make_post("record-later", 1000)
+        client.detail_post = post
+        record_case = Mock(side_effect=[OSError("磁盘暂时不可写"), None])
+        with tempfile.TemporaryDirectory(dir=temporary_root()) as temp_value:
+            output_dir = Path(temp_value) / "3-对标案例"
+            case_path = output_dir / "文案" / "手动案例.md"
+
+            def collector(_profile: dict[str, Any], _source_url: str, **_kwargs: Any) -> dict[str, Any]:
+                case_path.parent.mkdir(parents=True, exist_ok=True)
+                case_path.write_text(f"| 案例 ID | {post.case_id} |\n", encoding="utf-8")
+                return {"ok": True, "markdown": str(case_path), "case_id": post.case_id}
+
+            collect = Mock(side_effect=collector)
+            monitor = ReferenceMonitor(
+                client,
+                output_dir,
+                collect_func=collect,
+                case_record_func=record_case,
+            )
+            with self.assertRaises(OSError):
+                monitor.extract_post("https://v.douyin.com/record-later/")
+            self.assertTrue(case_path.exists())
+            result = monitor.extract_post("https://v.douyin.com/record-later/")
+
+        self.assertEqual(result["action"], "existing")
+        self.assertEqual(collect.call_count, 1)
+        self.assertEqual(record_case.call_count, 2)
+        self.assertEqual(record_case.call_args.args[0], case_path)
 
     def test_manual_extract_rejects_non_video_post(self) -> None:
         """手动提取遇到图文等非视频作品时应在媒体处理前停止。"""
