@@ -1,5 +1,5 @@
 ---
-name: awesome-video-reference-monitor
+name: video-reference-monitor
 description: 使用自包含工具登记并监控抖音或微信视频号对标账号，也可从单条公开视频手动提取文案；用户说“记录对标”“监控对标”“手动提取文案”，或用“监控”描述点赞、收藏、评论、转发、转赞比、时间及本地/飞书模式时使用。不用于文案改写、评分或创建定时任务。
 ---
 

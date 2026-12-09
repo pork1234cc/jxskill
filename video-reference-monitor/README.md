@@ -1,4 +1,4 @@
-# awesome-video-reference-monitor
+# video-reference-monitor
 
 ## 共用环境与独立安装
 
@@ -12,7 +12,7 @@ $envRoot = python -X utf8 -c "import sys; sys.path.insert(0, 'scripts'); from ar
 
 初始化脚本会自动采用这个环境根，已有 `.env` 不覆盖。以下 `.env` 配置操作均针对环境根，业务目录说明均针对 Skill 根。
 
-一个可独立安装的 Agent Skill，用于登记和监控抖音、微信视频号对标账号，也可从单条公开视频手动提取口播文案。仓库根目录本身就是 `awesome-video-reference-monitor` Skill。
+一个可独立安装的 Agent Skill，用于登记和监控抖音、微信视频号对标账号，也可从单条公开视频手动提取口播文案。仓库根目录本身就是 `video-reference-monitor` Skill。
 
 项目默认使用纯本地 Markdown，也可切换到飞书多维表格协作模式。两种模式不会同时维护账号清单；素材 Markdown 始终保存在当前项目中。
 
@@ -75,10 +75,10 @@ FFPROBE_PATH=C:\Tools\ffmpeg\bin\ffprobe.exe
 克隆项目：
 
 ```powershell
-git clone https://github.com/pork1234cc/jxskill.git
-Set-Location jxskill
+git clone https://github.com/pork1234cc/awesome-jxskills.git
+Set-Location awesome-jxskills
 Copy-Item -LiteralPath .env.example -Destination .env
-Set-Location awesome-video-reference-monitor
+Set-Location video-reference-monitor
 ```
 
 执行初始化脚本：
@@ -215,7 +215,7 @@ CLI 使用经过校验的结构化筛选参数。例如，筛选点赞至少 500
 当前目录就是独立 Skill，可从集合仓库中单独安装到支持的 Agent：
 
 ```powershell
-npx skills add pork1234cc/jxskill --skill awesome-video-reference-monitor
+npx skills add pork1234cc/awesome-jxskills --skill video-reference-monitor
 ```
 
 也可以克隆仓库后作为本地 Skill 使用。Skill 不依赖特定 Agent 产品。
@@ -223,19 +223,19 @@ npx skills add pork1234cc/jxskill --skill awesome-video-reference-monitor
 在支持项目级 Agent Skill 的环境中打开本仓库后，可直接使用：
 
 ```text
-$awesome-video-reference-monitor 记录对标 https://v.douyin.com/示例链接/
+$video-reference-monitor 记录对标 https://v.douyin.com/示例链接/
 ```
 
 或：
 
 ```text
-$awesome-video-reference-monitor 手动提取文案 https://v.douyin.com/示例链接/
+$video-reference-monitor 手动提取文案 https://v.douyin.com/示例链接/
 ```
 
 或：
 
 ```text
-$awesome-video-reference-monitor 监控对标
+$video-reference-monitor 监控对标
 ```
 
 通过支持 Agent Skills 的 Agent（如 Codex、Claude 或 HERMES）调用时，也可以直接使用自然语言条件；HERMES 不是必需依赖：
@@ -259,7 +259,7 @@ Skill 只会调用当前项目的 `record`、`extract` 或 `monitor` 命令。�
 ## 本地数据目录
 
 ```text
-awesome-video-reference-monitor/
+video-reference-monitor/
 ├─ 1-对标账号/
 │  └─ accounts.md                # 本地账号清单，首次登记时创建
 ├─ 2-素材库/
@@ -284,7 +284,7 @@ awesome-video-reference-monitor/
 ## 目录结构
 
 ```text
-awesome-video-reference-monitor/
+video-reference-monitor/
 ├─ SKILL.md                                 # 根级 Skill 入口
 ├─ agents/openai.yaml                       # UI 元数据与调用策略
 ├─ references/                              # 配置和监控数据契约

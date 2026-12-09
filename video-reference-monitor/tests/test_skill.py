@@ -36,7 +36,7 @@ class SkillTests(unittest.TestCase):
         """描述应覆盖登记、监控和手动提取三个触发语。"""
 
         frontmatter = self.skill.split("---", 2)[1]
-        self.assertIn("name: awesome-video-reference-monitor", frontmatter)
+        self.assertIn("name: video-reference-monitor", frontmatter)
         for marker in ("记录对标", "监控对标", "手动提取文案"):
             self.assertIn(marker, frontmatter)
 

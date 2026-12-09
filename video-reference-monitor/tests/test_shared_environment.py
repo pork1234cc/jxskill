@@ -25,7 +25,8 @@ class SharedEnvironmentTests(unittest.TestCase):
         """准备一个含独立 Skill 的临时工作区。"""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.workspace = Path(self.temp.name)
+        # Windows 临时目录可能是 8.3 短名（如 ADMINI~1），要和源码 resolve() 后的长名一致
+        self.workspace = Path(self.temp.name).resolve()
         self.skill = self.workspace / "monitor"
         self.skill.mkdir()
         self.patch_root = patch.object(project, "project_root", return_value=self.skill)
