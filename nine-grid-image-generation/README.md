@@ -31,7 +31,7 @@
 裁切 9 张单图 + 审计清单
 ```
 
-只有 `manifest.json` 中的 `status` 为 `processed` 时，生成结果才可视为交付完成。
+先看命令退出码，再看 manifest：退出码为 0 且 `manifest.json` 中的 `status` 为 `processed` 时，生成结果才可视为交付完成。
 
 ## 环境要求
 
@@ -48,7 +48,7 @@
 npx skills add pork1234cc/jxskill --skill nine-grid-image-generation
 ```
 
-NPX 只安装 Skill 文件，不会自动安装 Python 依赖。直接运行脚本时，在 Skill 目录执行：
+NPX 只安装 Skill 文件，不会自动安装 Python 依赖。安装依赖时在 Skill 目录执行：
 
 ```powershell
 python -m venv .venv
@@ -106,6 +106,8 @@ $env:APII_API_KEY = "你的 API Key"
 
 ### 2. 先执行 dry-run
 
+`--input`、`--output-dir` 的相对路径按命令行当前目录解析。在 Skill 目录运行时建议传绝对路径，避免结果写进 Skill 目录。
+
 ```powershell
 python scripts\generate_grid.py `
   --input nine_grid_input.json `
@@ -145,7 +147,7 @@ nine-grid-output/spring-jiangnan/
 ```
 
 - `scene_001.png`～`scene_009.png`：按从左到右、从上到下顺序裁切的 9 张图片。
-- `manifest.json`：规范化输入、脱敏请求、调用次数、裁切方式、结构告警及每张裁片信息。
+- `manifest.json`：规范化输入、脱敏请求、实际请求次数、裁切方式、结构告警及每张裁片信息。
 
 默认生成过程使用临时工作目录，总图和中间裁片不会进入交付目录。需要人工排查结构检测时，可以保留每次 API 返回的总图：
 
@@ -180,11 +182,16 @@ python scripts\generate_grid.py `
 | --- | --- |
 | `dry_run` | 输入和脱敏请求已写入 manifest，未访问 API |
 | `processed` | 结构检测通过，9 张单图已生成 |
+| `processed_with_warnings` | 同一外侧至少 2 格边缘有留白残留（`outer_border_residue_<方向>`），视为不合格并重新生成 |
 | `rejected_visible_grid` | 检测到可见分隔线或分隔带 |
 | `rejected_boundary_drift` | 场景边界偏离理论三等分位置超过容差 |
-| `api_error` | API 请求、响应解析或图片下载失败 |
+| `api_error` | API 请求、响应解析或图片下载失败，含等待响应超时 |
 
 如果两次结构检测都失败，程序默认只保留包含各次错误检测信息的 `manifest.json`，并以非零状态退出，不会把错误裁片当作成功结果交付。只有显式使用 `--keep-debug-artifacts` 时才保留失败总图。
+
+每次运行开始时会删除输出目录里的旧 `manifest.json`。输入校验失败或缺少 `APII_API_KEY` 时直接以非零状态退出，不生成 manifest。
+
+调用次数：结构不合格时最多重新生成一次（最多 2 次结构尝试）；每次尝试遇到 429、5xx 或网络错误时最多发 3 次 HTTP 请求，最坏共 6 次，失败或重试的请求也可能计费。等待响应超时（600 秒）不自动重发。manifest 的 `apiCalls` 记录实际发出的生图请求总数，`attempts[].httpRequests` 记录每次尝试的请求数。
 
 ## 仅处理已有九宫格图片
 
@@ -197,7 +204,7 @@ python scripts\grid_processor.py `
   --ratio 9:16
 ```
 
-默认审计文件为 `processed-grid/grid_cells_manifest.json`。也可以通过 `--plan` 提供批处理计划，或用 `--manifest` 指定审计文件路径：
+单图写入 `processed-grid/cells/`，有裁片时还会在输出目录生成 `contact_sheet.jpg`。默认审计文件为 `processed-grid/grid_cells_manifest.json`，每张总图的检测结果在 `batches[].status`。也可以通过 `--plan` 提供批处理计划，或用 `--manifest` 指定审计文件路径：
 
 ```powershell
 python scripts\grid_processor.py `
@@ -206,6 +213,13 @@ python scripts\grid_processor.py `
   --ratio 16:9 `
   --manifest processed-grids\manifest.json
 ```
+
+注意：
+
+- 命令行退出码只反映是否抛出异常（如文件不存在、参数错误时为 1），结构检测不合格也返回 0，需要读 manifest 的 `batches[].status` 判断。
+- `--plan` 指定的计划文件会被重新写回；文件不存在时，会用 `--grid-image` 生成默认计划并写到该路径。
+- 计划文件里 `sourceImage` 的相对路径按 Skill 根目录解析，不按命令行当前目录。
+- 与 `generate_grid.py` 不同，这里 `processed_with_warnings` 的裁片也会写入 `cells/`。
 
 ## 作为 Codex Skill 使用
 
@@ -226,7 +240,7 @@ python scripts\grid_processor.py `
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-测试覆盖输入校验、提示词约束、API 请求结构、Base64 响应、最简输出、可选调试产物、API 失败无残留、dry-run、非整除尺寸的完整像素归属、自适应边界裁切和可见分隔带拒绝等行为。测试不会执行真实生图请求。
+测试覆盖输入校验、提示词约束、API 请求结构、Base64 响应、最简输出、可选调试产物、API 失败无残留、请求次数统计、超时转 api_error、旧 manifest 清理、dry-run、非整除尺寸的完整像素归属、自适应边界裁切和可见分隔带拒绝等行为。测试不会执行真实生图请求。
 
 ## 项目结构
 

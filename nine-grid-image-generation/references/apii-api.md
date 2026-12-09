@@ -17,7 +17,7 @@ Content-Type: application/json
 ## 接口
 
 - 文生图：`POST /v1/images/generations`
-- 参考图编辑：`POST /v1/images/edits`
+- 参考图编辑：`POST /v1/images/edits`（本 Skill 脚本未使用，仅供参考）
 
 ## 请求参数
 
@@ -31,7 +31,7 @@ Content-Type: application/json
 | output_format | string | 否 | 图片格式：png、jpeg 或 webp |
 | response_format | string | 否 | 返回格式：url 或 b64_json |
 
-图片编辑时额外传入 `images`，类型为 Base64 或图片 URL 数组，支持多张图片。
+图片编辑时额外传入 `images`，类型为 Base64 或图片 URL 数组，支持多张图片（脚本未使用）。
 
 ## 比例与尺寸
 
@@ -69,7 +69,7 @@ curl https://ai.apii.cn/v1/images/generations \
   }'
 ```
 
-## 参考图编辑 cURL 示例（图片 URL）
+## 参考图编辑 cURL 示例（图片 URL，脚本未使用）
 
 ```bash
 curl https://ai.apii.cn/v1/images/edits \
@@ -85,7 +85,7 @@ curl https://ai.apii.cn/v1/images/edits \
   }'
 ```
 
-## 参考图编辑 cURL 示例（Base64）
+## 参考图编辑 cURL 示例（Base64，脚本未使用）
 
 ```bash
 curl https://ai.apii.cn/v1/images/edits \

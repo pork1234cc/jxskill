@@ -10,9 +10,11 @@ import sys
 import tempfile
 import unittest
 from contextlib import suppress
+from email.message import Message
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from PIL import Image, ImageDraw
 
@@ -205,13 +207,22 @@ class GenerateGridTests(unittest.TestCase):
             input_path = temp_dir / "input.json"
             output_dir = temp_dir / "output"
             input_path.write_text(json.dumps(valid_plan(), ensure_ascii=False), encoding="utf-8")
-            responses = [
-                generated_grid_payload([0, 340, 640, 900], "request-drift-1"),
-                generated_grid_payload([0, 340, 640, 900], "request-drift-2"),
-            ]
+            responses = iter(
+                [
+                    generated_grid_payload([0, 340, 640, 900], "request-drift-1"),
+                    generated_grid_payload([0, 340, 640, 900], "request-drift-2"),
+                ]
+            )
+
+            def fake_request(_body: dict, _api_key: str, on_request=None) -> dict:
+                # 与真实实现一致：每发出一次请求就计数。
+                if on_request:
+                    on_request()
+                return next(responses)
+
             with (
                 patch.dict(os.environ, {"APII_API_KEY": "test-key"}),
-                patch("generate_grid.post_generation_request", side_effect=responses) as request_mock,
+                patch("generate_grid.post_generation_request", side_effect=fake_request) as request_mock,
                 self.assertRaisesRegex(RuntimeError, "结构连续检测失败"),
             ):
                 run_generation(input_path, output_dir, dry_run=False)
@@ -222,6 +233,97 @@ class GenerateGridTests(unittest.TestCase):
             self.assertEqual(len(manifest["attempts"]), 2)
             self.assertEqual(manifest["status"], "rejected_boundary_drift")
             self.assertEqual({path.name for path in output_dir.iterdir()}, {"manifest.json"})
+
+    def test_api_calls_count_every_http_request_including_retries(self) -> None:
+        """HTTP 层重试的请求也可能计费，apiCalls 必须记录实际发出的请求数。"""
+        with tempfile.TemporaryDirectory(prefix="http-retry-", dir=TEST_TEMP_DIR) as temp_name:
+            temp_dir = Path(temp_name)
+            input_path = temp_dir / "input.json"
+            output_dir = temp_dir / "output"
+            input_path.write_text(json.dumps(valid_plan(), ensure_ascii=False), encoding="utf-8")
+            responses = [
+                http_error(503),
+                http_error(503),
+                FakeResponse(generated_grid_payload()),
+            ]
+            with (
+                patch.dict(os.environ, {"APII_API_KEY": "test-key"}),
+                patch("generate_grid.urlopen", side_effect=responses) as urlopen_mock,
+                patch("generate_grid.time.sleep"),
+            ):
+                manifest = run_generation(input_path, output_dir, dry_run=False)
+
+            self.assertEqual(urlopen_mock.call_count, 3)
+            self.assertEqual(manifest["status"], "processed")
+            self.assertEqual(manifest["apiCalls"], 3)
+            self.assertEqual(manifest["attempts"][0]["httpRequests"], 3)
+
+    def test_read_timeout_becomes_api_error_manifest(self) -> None:
+        """读超时不能逃过 ApiRequestError，必须写入 api_error manifest。"""
+        with tempfile.TemporaryDirectory(prefix="read-timeout-", dir=TEST_TEMP_DIR) as temp_name:
+            temp_dir = Path(temp_name)
+            input_path = temp_dir / "input.json"
+            output_dir = temp_dir / "output"
+            input_path.write_text(json.dumps(valid_plan(), ensure_ascii=False), encoding="utf-8")
+            with (
+                patch.dict(os.environ, {"APII_API_KEY": "test-key"}),
+                patch("generate_grid.urlopen", side_effect=TimeoutError("timed out")),
+                patch("generate_grid.time.sleep"),
+                self.assertRaisesRegex(ApiRequestError, "超时"),
+            ):
+                run_generation(input_path, output_dir, dry_run=False)
+
+            manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["status"], "api_error")
+            self.assertEqual(manifest["apiCalls"], 1)
+            self.assertEqual(manifest["attempts"][0]["httpRequests"], 1)
+
+    def test_failure_before_generation_removes_stale_manifest(self) -> None:
+        """输入校验失败或缺少密钥时，不能残留上次 processed 的 manifest。"""
+        with tempfile.TemporaryDirectory(prefix="stale-manifest-", dir=TEST_TEMP_DIR) as temp_name:
+            temp_dir = Path(temp_name)
+            input_path = temp_dir / "input.json"
+            output_dir = temp_dir / "output"
+            output_dir.mkdir()
+            stale = json.dumps({"status": "processed"})
+
+            (output_dir / "manifest.json").write_text(stale, encoding="utf-8")
+            input_path.write_text(json.dumps(valid_plan(), ensure_ascii=False), encoding="utf-8")
+            with (
+                patch.dict(os.environ, {"APII_API_KEY": ""}),
+                self.assertRaisesRegex(ValueError, "APII_API_KEY"),
+            ):
+                run_generation(input_path, output_dir, dry_run=False)
+            self.assertFalse((output_dir / "manifest.json").exists())
+
+            (output_dir / "manifest.json").write_text(stale, encoding="utf-8")
+            invalid = valid_plan()
+            invalid["scenes"].pop()
+            input_path.write_text(json.dumps(invalid, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "恰好包含 9 个"):
+                run_generation(input_path, output_dir, dry_run=False)
+            self.assertFalse((output_dir / "manifest.json").exists())
+
+
+class FakeResponse:
+    """模拟 urlopen 返回的上下文管理器。"""
+
+    def __init__(self, payload: dict) -> None:
+        self._content = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self._content
+
+
+def http_error(code: int) -> HTTPError:
+    """构造不含 Retry-After 的 HTTP 错误。"""
+    return HTTPError(API_ENDPOINT, code, "测试错误", Message(), BytesIO(b""))
 
 
 if __name__ == "__main__":

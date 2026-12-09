@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import http.client
 import json
 import os
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
@@ -68,6 +70,16 @@ POSITION_NAMES = (
 
 class ApiRequestError(RuntimeError):
     """API 请求或图片下载失败。"""
+
+
+class RequestCounter:
+    """统计实际发出的生图 HTTP 请求数，含失败和重试的请求。"""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self) -> None:
+        self.count += 1
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -193,8 +205,10 @@ def error_detail(exc: HTTPError) -> str:
     return body[:1000].strip()
 
 
-def post_generation_request(body: dict[str, Any], api_key: str) -> dict[str, Any]:
-    """发送生图请求，并对限流和临时服务错误做有限重试。"""
+def post_generation_request(
+    body: dict[str, Any], api_key: str, on_request: Callable[[], None] | None = None
+) -> dict[str, Any]:
+    """发送生图请求，并对限流和临时服务错误做有限重试；每发出一次请求调用 on_request。"""
     encoded = json.dumps(body, ensure_ascii=False).encode("utf-8")
     for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
         request = Request(
@@ -203,6 +217,8 @@ def post_generation_request(body: dict[str, Any], api_key: str) -> dict[str, Any
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             method="POST",
         )
+        if on_request:
+            on_request()
         try:
             with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
                 payload = json.loads(response.read().decode("utf-8"))
@@ -221,6 +237,11 @@ def post_generation_request(body: dict[str, Any], api_key: str) -> dict[str, Any
                 time.sleep(float(min(8, 2**attempt)))
                 continue
             raise ApiRequestError(f"API 网络请求失败：{exc.reason}") from exc
+        except TimeoutError as exc:
+            # 等待响应超时时服务端可能仍在生成并计费，不自动重发。
+            raise ApiRequestError(f"API 请求超时（{HTTP_TIMEOUT_SECONDS} 秒）") from exc
+        except (ConnectionError, http.client.HTTPException) as exc:
+            raise ApiRequestError(f"API 连接中断：{exc}") from exc
         except json.JSONDecodeError as exc:
             raise ApiRequestError("API 返回内容不是有效 JSON") from exc
     raise ApiRequestError("API 请求重试次数已用尽")
@@ -234,7 +255,7 @@ def download_url(url: str) -> bytes:
     try:
         with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
             return response.read()
-    except (HTTPError, URLError) as exc:
+    except (HTTPError, URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
         raise ApiRequestError(f"生成图片下载失败：{exc}") from exc
 
 
@@ -315,10 +336,15 @@ def initial_manifest(plan: dict[str, Any], body: dict[str, Any]) -> dict[str, An
 
 
 def run_structure_attempt(
-    plan: dict[str, Any], body: dict[str, Any], api_key: str, work_dir: Path, attempt: int
+    plan: dict[str, Any],
+    body: dict[str, Any],
+    api_key: str,
+    work_dir: Path,
+    attempt: int,
+    counter: RequestCounter,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]:
     """执行一次 API 生图及九宫格结构处理。"""
-    response = post_generation_request(body, api_key)
+    response = post_generation_request(body, api_key, on_request=counter)
     content, request_id = extract_image_bytes(response)
     attempt_dir = work_dir / f"attempt_{attempt}"
     grid_path = attempt_dir / f"grid_attempt_{attempt}.png"
@@ -327,6 +353,7 @@ def run_structure_attempt(
     audit = {
         "attempt": attempt,
         "requestId": request_id,
+        "httpRequests": counter.count,
         "sourceImage": absolute_path(grid_path),
         "status": summary["status"],
         "cropMode": summary["cropMode"],
@@ -431,14 +458,19 @@ def run_live_generation(
     manifest_path = output_dir / "manifest.json"
     with TemporaryDirectory(prefix="nine-grid-work-", dir=output_dir.parent) as temp_name:
         for attempt in range(1, MAX_STRUCTURE_ATTEMPTS + 1):
+            counter = RequestCounter()
             try:
-                cells, summary, audit = run_structure_attempt(plan, body, api_key, Path(temp_name), attempt)
+                cells, summary, audit = run_structure_attempt(plan, body, api_key, Path(temp_name), attempt, counter)
             except ApiRequestError as exc:
+                manifest["apiCalls"] += counter.count
                 manifest["status"] = "api_error"
-                manifest["attempts"].append({"attempt": attempt, "status": "api_error", "error": str(exc)})
+                manifest["attempts"].append(
+                    {"attempt": attempt, "status": "api_error", "httpRequests": counter.count, "error": str(exc)}
+                )
                 write_json(manifest_path, manifest)
                 raise
-            manifest["apiCalls"] += 1
+            # apiCalls 记录实际发出的生图 HTTP 请求数（含 HTTP 层重试），失败请求也可能计费。
+            manifest["apiCalls"] += counter.count
             manifest["attempts"].append(persisted_attempt(audit, output_dir, keep_debug_artifacts))
             if summary["status"] == "processed":
                 return complete_delivery(manifest, cells, summary, output_dir, contact_sheet)
@@ -458,12 +490,14 @@ def run_generation(
     contact_sheet: bool = False,
 ) -> dict[str, Any]:
     """执行 dry-run 或完整九宫格生成流程。"""
+    manifest_path = output_dir / "manifest.json"
+    # 先删除旧 manifest：本次在任何一步失败，都不能留下上次的 processed 结果。
+    manifest_path.unlink(missing_ok=True)
     plan = validate_plan(read_json(input_path))
     output_dir.mkdir(parents=True, exist_ok=True)
     prompt = build_grid_prompt(plan)
     body = build_request_body(plan, prompt)
     manifest = initial_manifest(plan, body)
-    manifest_path = output_dir / "manifest.json"
     if dry_run:
         manifest["status"] = "dry_run"
         write_json(manifest_path, manifest)
