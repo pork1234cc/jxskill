@@ -124,8 +124,6 @@ DASHSCOPE_ASR_WORKSPACE_ID=your_workspace_id
 #### 获取 TikHub API Key
 
 - TikHub 注册：[https://user.tikhub.io/register?ref=KjW1mXmL](https://user.tikhub.io/register?ref=KjW1mXmL)
-- API Key 控制台：[https://user.tikhub.io/dashboard/api](https://user.tikhub.io/dashboard/api)
-- API 文档：[https://docs.tikhub.io](https://docs.tikhub.io)
 
 1. 在 TikHub 官网注册并登录，完成邮箱验证。
 2. 打开 API Key 控制台，在用户中心创建 API Key；创建后的密钥只展示一次，请立即安全保存。
