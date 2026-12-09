@@ -15,6 +15,7 @@ __pycache__/
 # 本地生成的代理脚本及其凭据来源
 /ai-fixed-proxy/extension.js
 /sk5.md
+/ai.md
 
 # 业务数据与采集产物
 projects/
