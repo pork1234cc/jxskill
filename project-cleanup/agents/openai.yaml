@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目清理"
+  short_description: "找出旧构建、旧安装包、旧备份、日志和缓存，确认后清理"
+  default_prompt: "使用 $project-cleanup 看看当前项目里哪些文件可以删。"

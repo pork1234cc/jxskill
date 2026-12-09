@@ -1,0 +1,60 @@
+/* 桌面界面设计变量：风格只由本文件决定。
+   换产品时只改“品牌色”一组（主按钮底色、选中标记、我方气泡），其余保持不变。
+   主题：默认跟随系统；<html data-theme="light|dark"> 可强制亮色或暗色；.theme-dark 让局部区域用暗色（预览页用）。 */
+:root {
+  /* 中性色：画布（页面底色）→ 面板 → 下沉区（输入框、聊天背景）→ 悬停 → 选中 */
+  --canvas: #eceef1; --panel: #ffffff; --sunken: #f6f7f9; --hover: #f2f3f5; --selected: #eceef2;
+  --line: #e7e9ed; --line-strong: #dcdfe4; --chip-bg: #eef0f3; --avatar-bg: #e9ebef; --switch-off: #c9cdd4;
+  --text: #17191c; --text-2: #3d424a; --muted: #686e78;
+  /* 品牌色：只用于主按钮、开关、选中短线、我方气泡；brand 为底色，brand-ink 为其上文字 */
+  --brand: #ffd91a; --brand-hover: #ffcf00; --brand-mark: #f5c400; --brand-soft: #fff7d1; --brand-ink: #17191c; --brand-text: #8a6300;
+  /* 需本人立即处理的状态标签（如待发货）：最醒目的实底 */
+  --hot-bg: #17191c; --hot-fg: #ffd91a;
+  /* 语义色：soft 为浅底，搭配同名深色文字 */
+  --ok: #1f8a4c; --ok-soft: #e7f5ec; --warn: #b26b00; --warn-soft: #fff4dc;
+  --bad: #d92d20; --bad-strong: #d92d20; --bad-soft: #fdecea; --info: #2f5fd0; --info-soft: #eaf0fd;
+  --badge: #e5372a; --online: #22b35e; --idle: #8a9099;
+  --bubble-me: #fff3b8; --bubble-other: #ffffff;
+  /* 圆角：面板 12 / 控件 8 / 标签 6 */
+  --r-panel: 12px; --r-ctl: 8px; --r-chip: 6px;
+  /* 阴影三级：面板贴在画布上 / 浮起的选中项 / 弹层与菜单 */
+  --shadow-panel: 0 0 0 1px rgba(16, 24, 40, .04), 0 1px 2px rgba(16, 24, 40, .05);
+  --shadow-pop: 0 0 0 1px rgba(16, 24, 40, .05), 0 2px 6px rgba(16, 24, 40, .08);
+  --shadow-float: 0 0 0 1px rgba(16, 24, 40, .06), 0 12px 32px rgba(16, 24, 40, .16);
+  --font: "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #0f1012; --panel: #1a1b1e; --sunken: #151618; --hover: #24262a; --selected: #2a2c31;
+    --line: #2b2d32; --line-strong: #33363c; --chip-bg: #2a2c31; --avatar-bg: #2f3237; --switch-off: #4a4d54;
+    --text: #e8e9eb; --text-2: #c4c7cc; --muted: #9a9ea6;
+    --brand-hover: #ffe34d; --brand-mark: #ffd91a; --brand-soft: #3a3214; --brand-text: #ffd966;
+    --hot-bg: #ffd91a; --hot-fg: #17191c;
+    --ok: #5fd08e; --ok-soft: #163323; --warn: #f5b84a; --warn-soft: #3a2a10;
+    --bad: #ff6b5e; --bad-soft: #3d1b1b; --info: #8fb0ff; --info-soft: #1c2b4d;
+    --bubble-me: #4a3f12; --bubble-other: #24262a;
+    --shadow-panel: 0 0 0 1px rgba(255, 255, 255, .04);
+    --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 6px rgba(0, 0, 0, .4);
+    --shadow-float: 0 0 0 1px rgba(255, 255, 255, .08), 0 12px 32px rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+}
+
+/* 与上面暗色一段保持一致：改暗色时两处同改 */
+:root[data-theme="dark"], .theme-dark {
+  --canvas: #0f1012; --panel: #1a1b1e; --sunken: #151618; --hover: #24262a; --selected: #2a2c31;
+  --line: #2b2d32; --line-strong: #33363c; --chip-bg: #2a2c31; --avatar-bg: #2f3237; --switch-off: #4a4d54;
+  --text: #e8e9eb; --text-2: #c4c7cc; --muted: #9a9ea6;
+  --brand-hover: #ffe34d; --brand-mark: #ffd91a; --brand-soft: #3a3214; --brand-text: #ffd966;
+  --hot-bg: #ffd91a; --hot-fg: #17191c;
+  --ok: #5fd08e; --ok-soft: #163323; --warn: #f5b84a; --warn-soft: #3a2a10;
+  --bad: #ff6b5e; --bad-soft: #3d1b1b; --info: #8fb0ff; --info-soft: #1c2b4d;
+  --bubble-me: #4a3f12; --bubble-other: #24262a;
+  --shadow-panel: 0 0 0 1px rgba(255, 255, 255, .04);
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 6px rgba(0, 0, 0, .4);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, .08), 0 12px 32px rgba(0, 0, 0, .5);
+  color-scheme: dark;
+}

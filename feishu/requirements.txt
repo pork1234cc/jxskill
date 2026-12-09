@@ -1,0 +1,4 @@
+requests
+segno
+# 只有长连接 feishu_ws（及 feishu_bot）需要
+lark-oapi>=1.9.0

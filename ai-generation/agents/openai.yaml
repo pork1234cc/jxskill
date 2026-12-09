@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 文字与图片"
+  short_description: "国内外大模型、本机 Claude Code / Codex 出文字和图片"
+  default_prompt: "使用 $ai-generation 给当前项目接入 AI 写文案和出图，并加上 AI 设置页。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "飞书接入"
+  short_description: "多维表格、消息、云文档、扫码建机器人、长连接收消息"
+  default_prompt: "使用 $feishu 把飞书多维表格读写和消息推送接进当前项目。"

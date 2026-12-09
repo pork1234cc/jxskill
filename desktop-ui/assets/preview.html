@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>桌面界面预览</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<h1 class="preview-title">桌面界面预览</h1>
+<p class="preview-note">tokens.css + components.css 的全部页面模板与组件。示例数据为虚构内容。</p>
+
+<!-- ================= 1. 工作台（亮色） ================= -->
+<p class="frame-label">工作台 · 亮色</p>
+<div class="frame">
+<div class="app">
+  <nav class="rail" aria-label="账号与功能">
+    <div class="brand"><svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="32" y="32" width="960" height="960" rx="220" fill="#17191c"/><rect x="170" y="230" width="684" height="470" rx="197" fill="#ffd91a"/><path d="M260 660L420 660L230 820Z" fill="#ffd91a"/><circle cx="342" cy="465" r="62" fill="#17191c"/><circle cx="512" cy="465" r="62" fill="#17191c"/><circle cx="682" cy="465" r="62" fill="#17191c"/></svg><span>示例客服助手<small>V1.0.0</small></span></div>
+    <div class="rail-sep"></div>
+    <div class="rail-list">
+      <button type="button" class="rail-item"><span class="avatar">全<span class="badge">6</span></span><span class="rail-text"><span class="rail-name">全部账号</span></span></button>
+      <div class="rail-label">店铺账号（3）</div>
+      <button type="button" class="rail-item on"><span class="avatar c1">数<span class="badge">3</span><span class="dot ok"></span></span><span class="rail-text"><span class="rail-name">数码小铺</span><span class="rail-sub">在线 · 自动回复</span></span></button>
+      <button type="button" class="rail-item"><span class="avatar c2">效<span class="badge">3</span><span class="dot ok"></span></span><span class="rail-text"><span class="rail-name">效率工具店</span><span class="rail-sub">在线 · 自动回复</span></span></button>
+      <button type="button" class="rail-item off"><span class="avatar c3">书<span class="dot warn"></span></span><span class="rail-text"><span class="rail-name">二手书摊</span><span class="rail-sub warn">登录失效</span></span></button>
+    </div>
+    <div class="rail-sep"></div>
+    <button type="button" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>回复规则</button>
+    <button type="button" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>商品资料</button>
+    <button type="button" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>系统设置</button>
+  </nav>
+  <div class="workspace">
+    <section class="col" aria-label="会话列表">
+      <div class="col-head">
+        <div class="col-title"><h1>数码小铺</h1><span class="state ok">在线</span>
+          <label class="switch push-right"><input type="checkbox" checked> <span>自动回复</span></label></div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg><input class="field soft" type="search" placeholder="搜索买家昵称" aria-label="搜索买家昵称"></label>
+        <div class="tabs fill list-tabs" role="tablist">
+          <button type="button" class="tab on">全部</button><button type="button" class="tab">待下单<span class="n">1</span></button><button type="button" class="tab">待付款<span class="n">1</span></button><button type="button" class="tab hot">待发货<span class="n">1</span></button><button type="button" class="tab">已发货<span class="n">1</span></button><button type="button" class="tab hot">退款中<span class="n">1</span></button>
+        </div>
+      </div>
+      <div class="col-scroll list">
+        <button type="button" class="list-item un"><span class="avatar round">鹿<span class="badge">2</span></span><span class="li-body"><span class="li-top"><span class="li-title">小鹿不吃草</span><span class="li-time">10:42</span></span><span class="li-sub">请问这个支持 Win7 吗？</span><span class="chips"><span class="chip outline">待付款</span></span></span></button>
+        <button type="button" class="list-item on un"><span class="avatar round">哲<span class="badge">1</span></span><span class="li-body"><span class="li-top"><span class="li-title">阿哲</span><span class="li-time">10:31</span></span><span class="li-sub">已拍，麻烦尽快发一下</span><span class="chips"><span class="chip hot">待发货</span><span class="chip warn">人工优先</span></span></span></button>
+        <button type="button" class="list-item"><span class="avatar round">M</span><span class="li-body"><span class="li-top"><span class="li-title">Momo</span><span class="li-time">09:58</span></span><span class="li-sub">[图片]</span><span class="chips"><span class="chip info">已发货</span></span></span></button>
+        <button type="button" class="list-item un"><span class="avatar round">青<span class="badge">1</span></span><span class="li-body"><span class="li-top"><span class="li-title">青柠汽水</span><span class="li-time">昨天</span></span><span class="li-sub">怎么退款啊，打不开</span><span class="chips"><span class="chip bad-solid">退款中</span></span></span></button>
+        <button type="button" class="list-item"><span class="avatar round">猫</span><span class="li-body"><span class="li-top"><span class="li-title">不想上班的猫</span><span class="li-time">昨天</span></span><span class="li-sub">好的谢谢</span><span class="chips"><span class="chip ok">交易成功</span></span></span></button>
+        <button type="button" class="list-item"><span class="avatar round">王</span><span class="li-body"><span class="li-top"><span class="li-title">老王</span><span class="li-time">周一</span></span><span class="li-sub">能便宜点吗</span><span class="chips"><span class="chip dashed">已关闭</span></span></span></button>
+      </div>
+    </section>
+    <section class="col" aria-label="聊天">
+      <div class="bar"><span class="avatar round">哲</span><strong>阿哲</strong></div>
+      <div class="msgs">
+        <div class="bubble other"><span class="avatar">哲</span><div class="bcol"><div class="bub">这个自动回复能多开吗？</div><span class="meta">10:28</span></div></div>
+        <div class="bubble me"><span class="avatar c1">数</span><div class="bcol"><div class="bub">支持多开，每个比特浏览器窗口对应一个店铺账号。</div><span class="meta">10:28 · 自动回复</span></div></div>
+        <div class="bubble sys"><div class="bcol"><div class="bub">买家已付款，请尽快发货</div></div></div>
+        <div class="bubble other"><span class="avatar">哲</span><div class="bcol"><div class="bub">已拍，麻烦尽快发一下</div><span class="meta">10:31</span></div></div>
+      </div>
+      <form class="composer">
+        <div class="comp-box">
+          <textarea rows="3" placeholder="输入回复，Enter 发送，Shift+Enter 换行" aria-label="回复"></textarea>
+          <div class="comp-foot">
+            <button type="button" class="icon-btn" aria-label="发送图片"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M20 16l-5-5-8 8"/></svg></button>
+            <span class="muted">自动回复中</span>
+            <button type="button" class="btn primary">发送</button>
+          </div>
+        </div>
+      </form>
+    </section>
+    <aside class="col sections" aria-label="订单与商品">
+      <div class="section">
+        <div class="section-head"><h3>订单</h3><span class="chip hot">待发货</span></div>
+        <label class="muted">订单号 <input class="field soft" value="4019283755210086" aria-label="订单号"></label>
+        <button type="button" class="btn primary block">无需物流发货</button>
+      </div>
+      <div class="section">
+        <div class="section-head"><h3>商品</h3><button type="button" class="link">编辑商品资料</button></div>
+        <div class="pic">商品主图</div>
+        <div class="title-line"><span class="t">机械键盘 · 87 键 · 茶轴 · 九成新</span><span class="suffix">¥199</span></div>
+      </div>
+      <div class="section">
+        <div class="section-head"><h3>本会话自动回复</h3></div>
+        <span class="desc">自动回复中。</span>
+        <div class="row"><button type="button" class="btn sm">暂停 30 分钟</button></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</div>
+
+<!-- ================= 2. 工作台（暗色）：同一份结构，外层加 .theme-dark ================= -->
+<p class="frame-label">工作台 · 暗色</p>
+<div class="frame theme-dark">
+<div class="app">
+  <nav class="rail" aria-label="账号与功能">
+    <div class="brand"><svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="32" y="32" width="960" height="960" rx="220" fill="#17191c"/><rect x="170" y="230" width="684" height="470" rx="197" fill="#ffd91a"/><path d="M260 660L420 660L230 820Z" fill="#ffd91a"/><circle cx="342" cy="465" r="62" fill="#17191c"/><circle cx="512" cy="465" r="62" fill="#17191c"/><circle cx="682" cy="465" r="62" fill="#17191c"/></svg><span>示例客服助手<small>V1.0.0</small></span></div>
+    <div class="rail-sep"></div>
+    <div class="rail-list">
+      <button type="button" class="rail-item"><span class="avatar">全<span class="badge">6</span></span><span class="rail-text"><span class="rail-name">全部账号</span></span></button>
+      <div class="rail-label">店铺账号（3）</div>
+      <button type="button" class="rail-item on"><span class="avatar c1">数<span class="badge">3</span><span class="dot ok"></span></span><span class="rail-text"><span class="rail-name">数码小铺</span><span class="rail-sub">在线 · 自动回复</span></span></button>
+      <button type="button" class="rail-item"><span class="avatar c2">效<span class="badge">3</span><span class="dot ok"></span></span><span class="rail-text"><span class="rail-name">效率工具店</span><span class="rail-sub">在线 · 自动回复</span></span></button>
+      <button type="button" class="rail-item off"><span class="avatar c3">书<span class="dot warn"></span></span><span class="rail-text"><span class="rail-name">二手书摊</span><span class="rail-sub warn">登录失效</span></span></button>
+    </div>
+    <div class="rail-sep"></div>
+    <button type="button" class="nav on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>回复规则</button>
+    <button type="button" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l9-4 9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg>商品资料</button>
+    <button type="button" class="nav bad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>服务未运行</button>
+  </nav>
+  <div class="workspace">
+    <section class="col" aria-label="会话列表">
+      <div class="col-head">
+        <div class="col-title"><h1>数码小铺</h1><span class="state ok">在线</span>
+          <label class="switch push-right"><input type="checkbox" checked> <span>自动回复</span></label></div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg><input class="field soft" type="search" placeholder="搜索买家昵称" aria-label="搜索买家昵称"></label>
+        <div class="tabs fill list-tabs" role="tablist">
+          <button type="button" class="tab on">全部</button><button type="button" class="tab">待下单<span class="n">1</span></button><button type="button" class="tab">待付款<span class="n">1</span></button><button type="button" class="tab hot">待发货<span class="n">1</span></button><button type="button" class="tab">已发货<span class="n">1</span></button><button type="button" class="tab hot">退款中<span class="n">1</span></button>
+        </div>
+      </div>
+      <div class="col-scroll list">
+        <button type="button" class="list-item un"><span class="avatar round">鹿<span class="badge">2</span></span><span class="li-body"><span class="li-top"><span class="li-title">小鹿不吃草</span><span class="li-time">10:42</span></span><span class="li-sub">请问这个支持 Win7 吗？</span><span class="chips"><span class="chip outline">待付款</span></span></span></button>
+        <button type="button" class="list-item on un"><span class="avatar round">哲<span class="badge">1</span></span><span class="li-body"><span class="li-top"><span class="li-title">阿哲</span><span class="li-time">10:31</span></span><span class="li-sub">已拍，麻烦尽快发一下</span><span class="chips"><span class="chip hot">待发货</span><span class="chip warn">人工优先</span></span></span></button>
+        <button type="button" class="list-item"><span class="avatar round">M</span><span class="li-body"><span class="li-top"><span class="li-title">Momo</span><span class="li-time">09:58</span></span><span class="li-sub">[图片]</span><span class="chips"><span class="chip info">已发货</span></span></span></button>
+        <button type="button" class="list-item un"><span class="avatar round">青<span class="badge">1</span></span><span class="li-body"><span class="li-top"><span class="li-title">青柠汽水</span><span class="li-time">昨天</span></span><span class="li-sub">怎么退款啊，打不开</span><span class="chips"><span class="chip bad-solid">退款中</span></span></span></button>
+      </div>
+    </section>
+    <section class="col" aria-label="聊天">
+      <div class="bar"><span class="avatar round">哲</span><strong>阿哲</strong></div>
+      <div class="msgs">
+        <div class="bubble other"><span class="avatar">哲</span><div class="bcol"><div class="bub">这个自动回复能多开吗？</div><span class="meta">10:28</span></div></div>
+        <div class="bubble me"><span class="avatar c1">数</span><div class="bcol"><div class="bub">支持多开，每个比特浏览器窗口对应一个店铺账号。</div><span class="meta">10:28 · 自动回复</span></div></div>
+        <div class="bubble sys"><div class="bcol"><div class="bub">买家已付款，请尽快发货</div></div></div>
+      </div>
+      <form class="composer">
+        <div class="comp-box">
+          <textarea rows="3" placeholder="输入回复，Enter 发送，Shift+Enter 换行" aria-label="回复"></textarea>
+          <div class="comp-foot"><span class="muted">自动回复中</span><button type="button" class="btn primary">发送</button></div>
+        </div>
+      </form>
+    </section>
+    <aside class="col sections" aria-label="订单与商品">
+      <div class="section">
+        <div class="section-head"><h3>订单</h3><span class="chip hot">待发货</span></div>
+        <button type="button" class="btn primary block">无需物流发货</button>
+      </div>
+      <div class="section">
+        <div class="section-head"><h3>商品</h3><button type="button" class="link">编辑商品资料</button></div>
+        <div class="pic">商品主图</div>
+        <div class="title-line"><span class="t">机械键盘 · 87 键 · 茶轴 · 九成新</span><span class="suffix">¥199</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</div>
+
+<!-- ================= 3. 列表页 ================= -->
+<p class="frame-label">列表页</p>
+<div class="frame">
+<div class="app">
+  <nav class="rail" aria-label="功能">
+    <div class="brand"><svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="32" y="32" width="960" height="960" rx="220" fill="#17191c"/><rect x="170" y="230" width="684" height="470" rx="197" fill="#ffd91a"/><path d="M260 660L420 660L230 820Z" fill="#ffd91a"/><circle cx="342" cy="465" r="62" fill="#17191c"/><circle cx="512" cy="465" r="62" fill="#17191c"/><circle cx="682" cy="465" r="62" fill="#17191c"/></svg><span>示例客服助手<small>V1.0.0</small></span></div>
+    <div class="rail-sep"></div>
+    <div class="rail-list"></div>
+    <div class="rail-sep"></div>
+    <button type="button" class="nav on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>回复规则</button>
+    <button type="button" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>系统设置</button>
+  </nav>
+  <main class="content">
+    <section class="page">
+      <div class="page-in">
+        <div class="page-head"><h1>回复规则</h1><div class="row"><button type="button" class="btn">导入</button><button type="button" class="btn primary">新增规则</button></div></div>
+        <p class="desc">关键词回复：命中关键词时回复。默认回复：没有命中关键词时使用。</p>
+        <div class="panel">
+          <div class="panel-head"><div class="tabs" role="tablist"><button type="button" class="tab on">全部<span class="n">3</span></button><button type="button" class="tab">关键词回复<span class="n">2</span></button><button type="button" class="tab">默认回复<span class="n">1</span></button></div></div>
+          <div class="tbl-wrap">
+            <table class="table">
+              <thead><tr><th>类型</th><th>范围</th><th>关键词</th><th>回复</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr><td><span class="chip">关键词回复</span></td><td><span class="chip outline">全局</span></td><td class="wrap">在吗、在不在、你好</td><td class="wrap">在的～有什么可以帮您？</td><td>启用</td><td class="ops"><button type="button" class="btn sm">编辑</button><button type="button" class="btn sm danger">删除</button></td></tr>
+                <tr><td><span class="chip">关键词回复</span></td><td><span class="chip outline">全局</span></td><td class="wrap">包邮、邮费</td><td class="wrap">运费以商品页面显示为准。</td><td>启用</td><td class="ops"><button type="button" class="btn sm">编辑</button><button type="button" class="btn sm danger">删除</button></td></tr>
+                <tr class="disabled"><td><span class="chip brand">默认回复</span></td><td><span class="chip outline">全局</span></td><td>—</td><td class="wrap">您好，消息已收到，我稍后回复您～</td><td>停用</td><td class="ops"><button type="button" class="btn sm">编辑</button><button type="button" class="btn sm danger">删除</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pager"><button type="button" class="btn sm" disabled>上一页</button><span class="muted">第 1 / 1 页</span><button type="button" class="btn sm" disabled>下一页</button><select class="field" aria-label="每页条数"><option>10 条/页</option></select><span class="muted">共 3 条</span></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+
+<!-- ================= 4. 设置页 ================= -->
+<p class="frame-label">设置页</p>
+<div class="frame">
+<div class="app">
+  <nav class="rail" aria-label="功能">
+    <div class="brand"><svg class="logo" viewBox="0 0 1024 1024" aria-hidden="true"><rect x="32" y="32" width="960" height="960" rx="220" fill="#17191c"/><rect x="170" y="230" width="684" height="470" rx="197" fill="#ffd91a"/><path d="M260 660L420 660L230 820Z" fill="#ffd91a"/><circle cx="342" cy="465" r="62" fill="#17191c"/><circle cx="512" cy="465" r="62" fill="#17191c"/><circle cx="682" cy="465" r="62" fill="#17191c"/></svg><span>示例客服助手<small>V1.0.0</small></span></div>
+    <div class="rail-sep"></div>
+    <div class="rail-list"></div>
+    <div class="rail-sep"></div>
+    <button type="button" class="nav on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>系统设置</button>
+  </nav>
+  <main class="content">
+    <section class="page">
+      <div class="page-in">
+        <div class="page-head"><h1>系统设置</h1></div>
+        <div class="settings-layout">
+          <div class="snav" role="tablist" aria-label="设置分类">
+            <div class="snav-label">运行参数</div>
+            <button type="button" class="on">比特浏览器</button>
+            <button type="button">消息同步</button>
+            <div class="snav-label">系统</div>
+            <button type="button">授权</button>
+            <button type="button">关于与更新</button>
+          </div>
+          <div class="sheet-block">
+            <form class="panel form-panel">
+              <div class="panel-body">
+                <div class="group">
+                  <h3 class="group-title">连接</h3>
+                  <div class="frow">
+                    <label class="lab" for="p-url">Local API 地址</label>
+                    <div class="ctl"><div class="inline"><input id="p-url" class="field mid" value="http://127.0.0.1:54345"><button type="button" class="btn">测试连接</button><span class="result bad-text">连接不上，请确认比特浏览器已打开、地址填写正确</span></div></div>
+                  </div>
+                  <div class="frow">
+                    <label class="lab" for="p-n">同步并发数<span class="tag">重启生效</span></label>
+                    <div class="ctl"><div class="inline"><input id="p-n" class="field narrow" type="number" value="3"><span class="unit">个窗口</span></div></div>
+                  </div>
+                </div>
+                <div class="group">
+                  <h3 class="group-title">推送</h3>
+                  <div class="frow"><span class="lab">启用推送</span><div class="ctl"><label class="switch"><input type="checkbox"> <span>开启后全部账号的自动回复将关闭</span></label></div></div>
+                </div>
+              </div>
+              <div class="panel-foot"><span class="msg">重启服务后生效</span><button type="button" class="btn">重启服务</button><button type="button" class="btn primary">保存</button></div>
+            </form>
+            <div class="panel form-panel">
+              <div class="panel-body">
+                <div class="kv">
+                  <span class="k">状态</span><span><span class="state ok">已激活</span></span>
+                  <span class="k">卡密</span><span class="mono">AB12****9XYZ</span>
+                  <span class="k">最新版本</span><span><span class="state warn">有新版本</span><button type="button" class="btn sm push">检查更新</button></span>
+                </div>
+                <div class="danger-zone"><p>解绑后本机停止服务并退出，卡密可在其他电脑重新激活。</p><button type="button" class="btn danger">解绑本机</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+
+<!-- ================= 5. 组件总览 ================= -->
+<p class="frame-label">组件总览</p>
+<div class="frame frame-sheet">
+  <div class="sheet-block">
+    <h2>按钮</h2>
+    <div class="row"><button type="button" class="btn primary">保存</button><button type="button" class="btn">取消</button><button type="button" class="btn danger">删除</button><button type="button" class="btn" disabled>不可用</button><button type="button" class="btn sm">小按钮</button><button type="button" class="link">文字按钮</button></div>
+    <h2>状态与标签</h2>
+    <div class="row"><span class="state ok">在线</span><span class="state warn">重连中</span><span class="state bad">需检查登录</span><span class="state idle">已停止</span><span class="tag">重启生效</span></div>
+    <div class="row"><span class="chip hot">待发货</span><span class="chip bad-solid">退款中</span><span class="chip info">已发货</span><span class="chip ok">交易成功</span><span class="chip warn">人工优先</span><span class="chip brand">默认回复</span><span class="chip outline">待付款</span><span class="chip dashed">已关闭</span><span class="chip">待下单</span></div>
+    <h2>输入</h2>
+    <input class="field" placeholder="普通输入框" aria-label="普通输入框">
+    <input class="field soft" placeholder="下沉输入框（搜索、只读值）" aria-label="下沉输入框">
+    <div class="row"><label class="switch"><input type="checkbox" checked> <span>开启</span></label><label class="switch"><input type="checkbox"> <span>关闭</span></label></div>
+    <h2>分段按钮（主题）</h2>
+    <div class="row"><span class="seg" role="radiogroup" aria-label="主题"><button type="button" role="radio" class="on" aria-checked="true">跟随系统</button><button type="button" role="radio" aria-checked="false">浅色</button><button type="button" role="radio" aria-checked="false">深色</button></span></div>
+    <h2>行尾按钮组</h2>
+    <div class="row"><input class="field mid" value="http://127.0.0.1:54345" aria-label="地址"><span class="muted">已保存</span><span class="row-acts"><button type="button" class="btn">测试连接</button><button type="button" class="btn primary">保存地址</button></span></div>
+    <h2>提示</h2>
+    <p class="notice">比特浏览器未启动：请先打开比特浏览器并登录。</p>
+    <div class="toast">已保存</div>
+    <div class="toast error">发送失败：网络异常，请稍后重试</div>
+  </div>
+  <div class="sheet-block">
+    <h2>对话框</h2>
+    <dialog open>
+      <form>
+        <h3>删除账号</h3>
+        <p class="desc">该账号的会话、回复记录一并删除，不能恢复。</p>
+        <div class="actions"><button type="button" class="btn">取消</button><button type="button" class="btn danger">确认删除</button></div>
+      </form>
+    </dialog>
+    <h2>右键菜单</h2>
+    <div class="menu" role="menu"><button type="button" class="menu-item" role="menuitem">复制文字</button><button type="button" class="menu-item" role="menuitem">复制图片</button><button type="button" class="menu-item" role="menuitem">图片另存为…</button></div>
+    <h2>分步设置</h2>
+    <div class="panel"><div class="panel-body">
+      <div class="step done"><span class="num">1</span><div><div class="step-head"><h3>应用凭证</h3></div></div></div>
+      <div class="step current"><span class="num">2</span><div><div class="step-head"><h3>绑定本人</h3><span class="state warn">未绑定</span></div><div class="step-box"><button type="button" class="btn">开始绑定</button></div></div></div>
+      <div class="step locked"><span class="num">3</span><div><div class="step-head"><h3>启用推送</h3></div></div></div>
+    </div></div>
+    <h2>使用教程</h2>
+    <div class="panel guide"><div class="panel-body">
+      <section class="group">
+        <h3 class="group-title">快速上手</h3>
+        <ol class="gcards">
+          <li class="gcard"><h4>接入窗口</h4><p>到<b>系统设置 → 监控窗口</b>，勾选要接入的窗口，点<b>保存勾选</b>。</p></li>
+          <li class="gcard"><h4>启动服务</h4><p>点左下角的服务状态，在弹出的面板里点<b>启动</b>。</p></li>
+        </ol>
+      </section>
+      <section class="group">
+        <h3 class="group-title">常见问题</h3>
+        <ol class="gcards">
+          <li class="gcard"><h4>账号显示“需检查登录”</h4><p>在比特浏览器对应窗口重新登录后，点<b>重启</b>。</p></li>
+        </ol>
+      </section>
+    </div></div>
+    <h2>可编辑表格</h2>
+    <div class="panel"><div class="tbl-wrap">
+      <table class="table edit">
+        <thead><tr><th>设备</th><th>模式</th><th>关键词</th><th>数量</th></tr></thead>
+        <tbody>
+          <tr><td>红米-01</td><td><select class="field"><option>关键词</option><option>推荐</option></select></td><td><input class="field" value="冬季保暖,围巾"></td><td><input class="field" type="number" value="50"></td></tr>
+          <tr><td>小米-02</td><td><select class="field"><option>关键词</option><option>推荐</option></select></td><td><input class="field" placeholder="多个用逗号分隔"></td><td><input class="field" type="number" value="20"></td></tr>
+        </tbody>
+      </table>
+    </div></div>
+    <h2>空状态</h2>
+    <div class="panel"><div class="empty">暂无规则，可点“新增规则”</div></div>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,5 @@
+pywebview
+pythonnet
+# 托盘与图标
+pystray
+Pillow

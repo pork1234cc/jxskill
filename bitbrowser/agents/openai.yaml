@@ -1,0 +1,4 @@
+interface:
+  display_name: "比特浏览器"
+  short_description: "比特浏览器 Local API：列窗口、打开关闭、拿 CDP 地址"
+  default_prompt: "使用 $bitbrowser 在当前项目里接入比特浏览器窗口的打开、关闭和自动化。"

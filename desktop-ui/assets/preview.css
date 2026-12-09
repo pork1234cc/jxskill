@@ -1,0 +1,16 @@
+/* 预览页专用：把整屏界面装进固定大小的画框里并排展示，项目里不要引用本文件。 */
+body { padding: 32px; background: #d5d8dd; }
+.preview-title { margin: 0 0 6px; font-size: 22px; color: #17191c; }
+.preview-note { margin: 0 0 28px; color: #4a4f57; }
+.frame-label { margin: 28px 0 10px; font-size: 15px; font-weight: 700; color: #17191c; }
+.frame { width: 1440px; border-radius: 14px; overflow: hidden; background: var(--canvas); color: var(--text); box-shadow: 0 8px 30px rgba(0, 0, 0, .18); }
+.frame .app { height: 820px; }
+.frame-sheet { padding: 28px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.sheet-block { display: flex; flex-direction: column; gap: 12px; }
+.sheet-block h2 { margin: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.sheet-block .toast, .sheet-block .menu { position: static; align-self: flex-start; }
+.sheet-block dialog { position: static; margin: 0; }
+.sheet-pop { position: static; width: auto; }
+.pic { height: 150px; border-radius: 10px; background: var(--sunken); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.avatar.c1 { background: #3b6fd8; color: #fff; } .avatar.c2 { background: #14946b; color: #fff; } .avatar.c3 { background: #8a6cd1; color: #fff; }
+.list-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0 -14px; padding: 0 6px; }

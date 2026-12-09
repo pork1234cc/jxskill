@@ -1,0 +1,60 @@
+# 项目清理规则样例。复制到项目根目录改名 cleanup.toml，按项目实际情况改。
+# 路径都相对项目根目录，/ 分隔，支持 * 和 **。.git、node_modules、虚拟环境任何规则都不会碰。
+
+# 项目根目录，相对本文件；默认就是本文件所在目录
+root = "."
+
+# 删完后检查这些地址，连不上或 4xx/5xx 时退出码为 2
+health = ["http://127.0.0.1:8000/api/health"]
+
+# 任何规则都不删的路径（业务数据、正式数据库）
+protect = [
+  "storage/orders/**",
+  "storage/database/app.sqlite3*",
+]
+
+# 在用的路径记录在 JSON 里时：取最新一个匹配文件的 key 字段，拼上 base 得到在用路径
+[[protect_json]]
+glob = "storage/runtime/restart-records/*/restart.json"
+key = "dist_dir"
+base = "frontend"
+
+# 每条规则：paths 匹配到的东西按修改时间新到旧排，前 keep 份保留，其余删除。
+# 在用（进程命令行里出现、protect、protect_json）的不管排第几都保留。
+[[rule]]
+name = "前端旧构建目录"
+paths = ["frontend/.next-*"]
+exclude = ["frontend/.next-portable"]
+keep = 2
+# 删掉的目录名在这些文件里出现的行一并删除
+refs = ["frontend/tsconfig.json"]
+
+[[rule]]
+name = "旧安装包"
+paths = ["dist/*"]
+# 名字里匹配到同一段的算同一版，一起保留或一起删
+group = '\d{8}-\d{6}'
+keep = 1
+
+[[rule]]
+name = "重启前数据库备份"
+paths = ["storage/runtime/restart-records/*"]
+# 只把里面含这种文件的目录当候选
+contains = "*.sqlite3"
+keep = 2
+
+[[rule]]
+name = "旧日志"
+paths = ["storage/logs/*"]
+only = "file"
+older_than_days = 30
+
+[[rule]]
+name = "缓存"
+paths = [".pytest_cache", ".ruff_cache", "**/__pycache__"]
+
+[[rule]]
+name = "测试样张"
+paths = ["outputs/test-*"]
+# 只列出来，不自动删
+review = true

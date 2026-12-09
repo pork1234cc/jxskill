@@ -1,0 +1,4 @@
+interface:
+  display_name: "桌面界面方案"
+  short_description: "pywebview 桌面软件的样式、模板、窗口外壳和验收规则"
+  default_prompt: "使用 $desktop-ui 给当前项目做一套桌面界面。"
