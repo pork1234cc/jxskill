@@ -51,6 +51,17 @@ class TranscriptionError(TranscriptError):
     """Qwen ASR 请求或响应解析失败。"""
 
 
+class MissingTimestampsError(TranscriptionError):
+    """ASR 未返回真实时间戳，无法生成 timestamps 或 srt。
+
+    `result` 携带已完成的纯文本任务结果，调用方应先保存它再报告错误，避免付费结果丢失。
+    """
+
+    def __init__(self, message: str, result: object) -> None:
+        super().__init__(message)
+        self.result = result
+
+
 class CleanupError(TranscriptError):
     """任务临时文件清理失败。"""
 

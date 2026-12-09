@@ -33,6 +33,18 @@ py -3.12 .\scripts\bootstrap.py --check
 
 如果不使用初始化脚本，必须自行完成等价步骤：创建 Python 3.12 虚拟环境，在 `tools/wechat-decrypt` 中执行 `npm ci` 和 `npx playwright install chromium`，并将 `assets/.env.example` 复制为本 Skill 目录的 `.env`。
 
+克隆整个 jxskill 仓库时不运行初始化，也不要用 `--check`：`--check` 固定检查本 Skill 目录下的 `.venv` 和 `.env`，而这种方式用的是仓库根目录共用的 `.venv` 和 `.env`，会误报缺失。此时只需在 `tools/wechat-decrypt` 执行一次 `npm ci`，并从仓库根目录运行脚本。
+
+## `.env` 读取优先级
+
+`extract_transcript.py` 启动时按以下顺序取配置：
+
+1. 进程环境中已有的变量，永远优先，不会被 `.env` 覆盖。
+2. 当前运行目录的 `.env`。
+3. 本 Skill 目录的 `.env`（仅当第 2 步的文件不存在时）。
+
+只读取第一个存在的 `.env`，不合并两个文件：当前目录有 `.env` 但缺少某个变量时，不会再去 Skill 目录的 `.env` 补。单独安装时在 Skill 目录运行，两者是同一个文件；克隆仓库时在仓库根运行，读的是根目录 `.env`。
+
 ## Agent 发现
 
 - 用 `npx skills add pork1234cc/jxskill --skill video-transcript` 安装后，Codex、Claude Code 都能自动发现。
@@ -51,6 +63,8 @@ DASHSCOPE_ASR_WORKSPACE_ID=
 ## 内置默认值
 
 TikHub 地址、60 秒超时和最多 3 次尝试，以及 Qwen ASR 的北京地区、`qwen3-asr-flash` 模型、中文识别和 Markdown 输出格式均由程序提供默认值，不需要写入 `.env`。
+
+重试只发生在 TikHub 解析请求：网络错误、超时、HTTP 或业务码 429、5xx 时重试，`TIKHUB_MAX_RETRIES` 表示总尝试次数（含第一次，只能是 1～3，默认 3），两次重试之间分别等待 1 秒、2 秒，没有随机抖动。Qwen ASR、媒体下载、视频号解密和 FFmpeg 都不重试。
 
 ## 本地记录
 
@@ -71,6 +85,10 @@ TikHub 地址、60 秒超时和最多 3 次尝试，以及 Qwen ASR 的北京地
 | 采集时间 | datetime（ISO 8601） |
 
 只输出到屏幕（省略 `--output`）时不写记录。
+
+- 作品 ID 兜底：TikHub 响应里没有作品 ID 时，“作品ID”字段写原链接，主键变为 `平台:原链接`。
+- 记录写入失败（如磁盘已满、无写权限、字段校验失败）时，逐字稿文件已保存，脚本只在 stderr 输出“警告: 逐字稿已保存，结构化记录未写入：原因”，退出码仍为 0，不要为补记录重跑。
+- 缺时间戳改存的 `_纯文本.txt` 也会追加一条记录，“口播文案”为纯文本逐字稿。
 
 ## 本地工具
 
@@ -96,7 +114,9 @@ macOS 或 Linux 使用：
   --output ./output
 ```
 
-`--output` 指向已有目录或不带扩展名的新目录时，脚本自动生成 `文案前8字_YYYYMMDD_HHMMSS.md`；前 8 字只统计字母、数字和汉字，忽略空格、换行与标点。显式传入带扩展名的文件路径时保留指定名称。也可以省略 `--input`，从 stdin 传入完整分享文案；省略 `--output` 时，逐字稿写到 stdout，非敏感元数据写到 stderr。
+`--output` 指向已有目录或不带扩展名的新目录时，脚本自动生成 `文案前8字_YYYYMMDD_HHMMSS` 加扩展名（`markdown` → `.md`，`text`、`timestamps` → `.txt`，`srt` → `.srt`）；前 8 字只统计字母、数字和汉字，忽略空格、换行与标点。显式传入带扩展名的文件路径时保留指定名称。单条模式下目标文件已存在会直接覆盖。也可以省略 `--input`，从 stdin 传入完整分享文案；省略 `--output` 时，逐字稿写到 stdout，非敏感元数据写到 stderr。
+
+`timestamps`、`srt` 的风险：是否有时间戳要等 TikHub 和 ASR 都完成（已计费）后才知道。ASR 没返回时间戳时，脚本把纯文本逐字稿保存为同目录的 `<原文件名>_纯文本.txt`（目录模式为 `文案前8字_YYYYMMDD_HHMMSS_纯文本.txt`；stdout 模式直接打印），然后报错并返回 1。使用这份纯文本即可，不要重跑。
 
 批量提取只接受 UTF-8 编码的 `.md` 或 `.txt` 文件，每个非空行放一个链接：
 

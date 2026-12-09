@@ -131,7 +131,7 @@ TRANSCRIPT_SCHEMA = RecordSchema(
 
 
 def transcript_fields(result: TranscriptJobResult, collected_at: datetime) -> dict[str, Any]:
-    """把一次提取结果转换为逐字稿记录字段。"""
+    """把一次提取结果转换为逐字稿记录字段；作品 ID 为空时用原链接兜底作为主键。"""
 
     duration = result.media.duration_seconds
     if duration is None:
@@ -139,7 +139,7 @@ def transcript_fields(result: TranscriptJobResult, collected_at: datetime) -> di
     return {
         "口播文案": result.transcription.text,
         "平台": result.media.platform.value,
-        "作品ID": result.media.platform_id,
+        "作品ID": result.media.platform_id.strip() or result.media.source_url,
         "标题": result.media.title,
         "作者": result.media.author,
         "原链接": result.media.source_url,

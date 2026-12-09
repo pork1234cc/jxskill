@@ -6,20 +6,21 @@ import json
 import re
 from pathlib import Path
 
+import spoken_transcript.records as records_module
 from extract_transcript import build_parser, main
-from spoken_transcript.errors import InvalidInputError
+from spoken_transcript.errors import InvalidInputError, MissingTimestampsError
 from spoken_transcript.models import MediaDescriptor, Platform, TranscriptionResult
 from spoken_transcript.workflow import TranscriptJobResult
 
 
-def job_result(text: str = "CLI 逐字稿") -> TranscriptJobResult:
+def job_result(text: str = "CLI 逐字稿", *, platform_id: str = "test-id") -> TranscriptJobResult:
     """构造不含敏感字段的命令行测试结果。"""
 
     media = MediaDescriptor(
         provider="fake",
         platform=Platform.DOUYIN,
         source_url="https://v.douyin.com/test/",
-        platform_id="test-id",
+        platform_id=platform_id,
         download_url="https://cdn.example/video.mp4",
         title="测试标题",
         author="测试作者",
@@ -409,3 +410,110 @@ def test_main_rejects_unsupported_batch_file_extension(
 
     assert exit_code == 1
     assert "批量文件仅支持 .md 或 .txt" in capsys.readouterr().err  # type: ignore[attr-defined]
+
+
+def test_main_uses_source_url_as_record_key_when_platform_id_is_empty(tmp_path: Path) -> None:
+    """作品 ID 为空时记录主键用原链接兜底，逐字稿和记录都正常保存。"""
+
+    output_dir = tmp_path / "output"
+
+    exit_code = main(
+        ["--input", "https://v.douyin.com/test/", "--output", str(output_dir)],
+        workflow_runner=lambda _text, **_kwargs: job_result("无 ID 文案", platform_id=""),
+    )
+
+    assert exit_code == 0
+    assert len(list(output_dir.glob("*.md"))) == 1
+    lines = (output_dir / "_records" / "transcript.jsonl").read_text(encoding="utf-8").splitlines()
+    record = json.loads(lines[0])
+    assert record["key"] == "douyin:https://v.douyin.com/test/"
+    assert record["fields"]["作品ID"] == "https://v.douyin.com/test/"
+
+
+def test_main_keeps_success_when_record_write_fails_after_transcript_saved(
+    tmp_path: Path,
+    monkeypatch: object,
+    capsys: object,
+) -> None:
+    """逐字稿已保存后，结构化记录写入失败只警告，不返回失败，避免 Agent 重跑重复计费。"""
+
+    def failing_append(*_args: object, **_kwargs: object) -> Path:
+        raise OSError("磁盘已满")
+
+    monkeypatch.setattr(  # type: ignore[attr-defined]
+        records_module.LocalRecordStore,
+        "append",
+        failing_append,
+    )
+    output_dir = tmp_path / "output"
+
+    exit_code = main(
+        ["--input", "https://v.douyin.com/test/", "--output", str(output_dir)],
+        workflow_runner=lambda _text, **_kwargs: job_result("已付费文案"),
+    )
+
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert exit_code == 0
+    assert len(list(output_dir.glob("*.md"))) == 1
+    assert "逐字稿已保存，结构化记录未写入：磁盘已满" in captured.err
+
+
+def missing_timestamps(_text: str, *, output_format: str) -> TranscriptJobResult:
+    """模拟 ASR 已完成但没有时间戳的结果。"""
+
+    plain = job_result("只有纯文本的逐字稿")
+    raise MissingTimestampsError(f"ASR 响应没有真实时间戳，无法生成 {output_format}", plain)
+
+
+def test_main_saves_plain_text_before_reporting_missing_timestamps(
+    tmp_path: Path,
+    capsys: object,
+) -> None:
+    """srt/timestamps 缺时间戳时先保存纯文本逐字稿，再返回失败。"""
+
+    output_dir = tmp_path / "output"
+
+    exit_code = main(
+        ["--input", "https://v.douyin.com/test/", "--format", "srt", "--output", str(output_dir)],
+        workflow_runner=missing_timestamps,
+    )
+
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    files = list(output_dir.glob("*.txt"))
+    assert exit_code == 1
+    assert len(files) == 1
+    assert re.fullmatch(r"只有纯文本的逐字_\d{8}_\d{6}_纯文本\.txt", files[0].name)
+    assert files[0].read_text(encoding="utf-8") == "只有纯文本的逐字稿"
+    assert not list(output_dir.glob("*.srt"))
+    assert "真实时间戳" in captured.err
+    assert str(files[0]) in captured.err
+    assert (output_dir / "_records" / "transcript.jsonl").is_file()
+
+
+def test_main_saves_plain_text_next_to_explicit_srt_path(tmp_path: Path) -> None:
+    """显式 .srt 路径缺时间戳时，纯文本保存到同目录的“原名_纯文本.txt”。"""
+
+    output_path = tmp_path / "字幕.srt"
+
+    exit_code = main(
+        ["--input", "https://v.douyin.com/test/", "--format", "srt", "--output", str(output_path)],
+        workflow_runner=missing_timestamps,
+    )
+
+    assert exit_code == 1
+    assert not output_path.exists()
+    assert (tmp_path / "字幕_纯文本.txt").read_text(encoding="utf-8") == "只有纯文本的逐字稿"
+
+
+def test_main_prints_plain_text_when_timestamps_missing_without_output(capsys: object) -> None:
+    """只输出到屏幕时，缺时间戳也先把纯文本打印出来再报错。"""
+
+    exit_code = main(
+        ["--input", "https://v.douyin.com/test/", "--format", "timestamps"],
+        workflow_runner=missing_timestamps,
+    )
+
+    captured = capsys.readouterr()  # type: ignore[attr-defined]
+    assert exit_code == 1
+    assert captured.out == "只有纯文本的逐字稿\n"
+    assert "真实时间戳" in captured.err

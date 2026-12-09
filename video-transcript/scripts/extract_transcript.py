@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from spoken_transcript.errors import TranscriptError
+from spoken_transcript.errors import MissingTimestampsError, TranscriptError
 from spoken_transcript.input_parser import extract_first_url
 from spoken_transcript.records import TRANSCRIPT_SCHEMA, LocalRecordStore, transcript_fields
 from spoken_transcript.workflow import TranscriptJobResult, run_transcript_job
@@ -242,25 +242,72 @@ def _run_single_input(
     """执行一条输入，保存逐字稿并在同目录追加本地记录。"""
 
     collected_at = datetime.now().astimezone()
-    result = workflow_runner(input_text, output_format=output_format)
+    try:
+        result = workflow_runner(input_text, output_format=output_format)
+    except MissingTimestampsError as error:
+        # 付费步骤已完成：先保留纯文本逐字稿，再把错误交给上层报告
+        _keep_plain_text(
+            error,
+            output_path=output_path,
+            collected_at=collected_at,
+            avoid_output_collision=avoid_output_collision,
+        )
+        raise
     _print_metadata(result)
     if output_path is None:
         print(result.rendered_text)
-    else:
-        resolved_output_path = _resolve_output_path(
-            output_path,
-            result,
-            output_format=output_format,
-            collected_at=collected_at,
-        )
-        if avoid_output_collision:
-            resolved_output_path = _avoid_output_collision(resolved_output_path)
-        _write_output(resolved_output_path, result.rendered_text)
-        print(f"逐字稿已保存: {resolved_output_path}", file=sys.stderr)
-        LocalRecordStore(resolved_output_path.parent, TRANSCRIPT_SCHEMA).append(
+        return
+    resolved_output_path = _resolve_output_path(
+        output_path,
+        result,
+        output_format=output_format,
+        collected_at=collected_at,
+    )
+    if avoid_output_collision:
+        resolved_output_path = _avoid_output_collision(resolved_output_path)
+    _save_transcript(resolved_output_path, result, collected_at)
+
+
+def _keep_plain_text(
+    error: MissingTimestampsError,
+    *,
+    output_path: Path | None,
+    collected_at: datetime,
+    avoid_output_collision: bool,
+) -> None:
+    """缺时间戳时把纯文本逐字稿保存为同目录的“原名_纯文本.txt”，或打印到 stdout。"""
+
+    result = error.result
+    if not isinstance(result, TranscriptJobResult):
+        return
+    _print_metadata(result)
+    if output_path is None:
+        print(result.rendered_text)
+        return
+    base_path = _resolve_output_path(
+        output_path,
+        result,
+        output_format="text",
+        collected_at=collected_at,
+    )
+    plain_path = base_path.with_name(f"{base_path.stem}_纯文本.txt")
+    if avoid_output_collision:
+        plain_path = _avoid_output_collision(plain_path)
+    _save_transcript(plain_path, result, collected_at)
+
+
+def _save_transcript(path: Path, result: TranscriptJobResult, collected_at: datetime) -> None:
+    """保存逐字稿后追加本地记录；记录写入失败只警告，不让已保存的付费结果变成失败。"""
+
+    _write_output(path, result.rendered_text)
+    print(f"逐字稿已保存: {path}", file=sys.stderr)
+    try:
+        LocalRecordStore(path.parent, TRANSCRIPT_SCHEMA).append(
             transcript_fields(result, collected_at),
             updated_at=collected_at,
         )
+    except (ValueError, OSError) as error:
+        print(f"警告: 逐字稿已保存，结构化记录未写入：{error}", file=sys.stderr)
 
 
 def _run_batch(

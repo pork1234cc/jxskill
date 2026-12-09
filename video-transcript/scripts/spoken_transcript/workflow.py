@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .errors import MissingTimestampsError
 from .input_parser import parse_input
 from .media.audio_extractor import extract_audio
 from .media.downloader import download_media
@@ -65,6 +66,14 @@ def run_transcript_job(
             )
         audio_path = audio_extractor(processable_path, task_dir / "audio.wav")
         transcription = transcriber(audio_path)
+        if normalized_format in {"timestamps", "srt"} and not transcription.segments:
+            # TikHub 和 ASR 已计费完成，携带纯文本结果抛出，交给调用方先保存
+            plain = TranscriptJobResult(media, transcription, transcription.text.strip())
+            raise MissingTimestampsError(
+                f"ASR 响应没有真实时间戳，无法生成 {normalized_format}；"
+                "纯文本逐字稿已保留，重跑会再次计费",
+                plain,
+            )
         if normalized_format in {"markdown", "md"}:
             rendered_text = formatter(
                 transcription,

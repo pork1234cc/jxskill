@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from spoken_transcript.errors import AudioExtractError
+from spoken_transcript.errors import AudioExtractError, MissingTimestampsError
 from spoken_transcript.models import MediaDescriptor, Platform, TranscriptionResult
 from spoken_transcript.workflow import run_transcript_job
 
@@ -198,3 +198,36 @@ def test_run_transcript_job_renders_markdown_with_media_metadata() -> None:
     assert "| 原始链接 | https://v.douyin.com/test/ |" in result.rendered_text
     assert "| 平台 | douyin |" in result.rendered_text
     assert "## 清洗逐字稿\n\nMarkdown 逐字稿" in result.rendered_text
+
+
+@pytest.mark.parametrize("output_format", ["srt", "timestamps"])
+def test_run_transcript_job_keeps_plain_text_when_timestamps_missing(output_format: str) -> None:
+    """ASR 未返回时间戳时抛出携带纯文本结果的错误，供 CLI 先保存已付费结果。"""
+
+    captured_path: Path | None = None
+
+    def fake_downloader(_descriptor: MediaDescriptor, output_path: Path) -> Path:
+        nonlocal captured_path
+        captured_path = output_path
+        output_path.write_bytes(b"video")
+        return output_path
+
+    def fake_audio_extractor(_video_path: Path, audio_path: Path) -> Path:
+        audio_path.write_bytes(b"audio")
+        return audio_path
+
+    with pytest.raises(MissingTimestampsError, match="真实时间戳") as error_info:
+        run_transcript_job(
+            "https://v.douyin.com/test/",
+            output_format=output_format,
+            provider=FakeProvider(descriptor()),
+            downloader=fake_downloader,
+            audio_extractor=fake_audio_extractor,
+            transcriber=lambda _audio_path: transcription(" 没有时间戳 "),
+        )
+
+    result = error_info.value.result
+    assert result.rendered_text == "没有时间戳"
+    assert result.media.platform_id == "test-id"
+    assert captured_path is not None
+    assert not captured_path.parent.exists()
