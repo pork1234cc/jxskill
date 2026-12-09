@@ -4,6 +4,14 @@
 - 默认模板已带收发消息、图片、长连接接收消息和卡片回调，不用发布版本。
 - tenant_key 和私聊 chat_id 只能等本人回一条消息，从事件里取。
 - bind_owner 的长连接会和运行中的程序抢事件，绑定前先停掉。
+
+create_bot 同 feishu_app.create_app：阻塞到扫码结束，放后台线程，可用 cancel_event 取消，同一时刻只运行一个。
+
+bind_owner 也会阻塞（最长 timeout 秒，默认 600），放后台线程；除成功外的三种结果都要处理：
+- 返回 dict（open_id、chat_id、tenant_key）：本人已回复，绑定成功。
+- 返回 None：stop_event 被 set()，调用方主动停止，不算失败。
+- 抛 TimeoutError：timeout 内本人没回复，提示用户重新绑定。
+- 抛 RegisterError：长连接被飞书拒绝（应用不可用等），提示用户重新扫码创建。
 """
 
 from __future__ import annotations

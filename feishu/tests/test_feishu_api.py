@@ -209,9 +209,12 @@ def test_create_bitable_table_and_add_member(calls):
 
 
 def test_link_share_transfer_owner_and_delete_table(calls):
+    # 默认只在企业内可读，不公开到互联网
     fs.set_link_share("bas_1")
     assert calls[-1][:2] == ("PATCH", "/drive/v1/permissions/bas_1/public")
     assert calls[-1][2]["params"] == {"type": "bitable"}
+    assert calls[-1][2]["json"] == {"link_share_entity": "tenant_readable"}
+    fs.set_link_share("bas_1", "anyone_editable")
     assert calls[-1][2]["json"] == {"link_share_entity": "anyone_editable", "external_access": True}
     fs.set_link_share("doc_1", "tenant_editable", doc_type="docx")
     assert calls[-1][2]["params"] == {"type": "docx"} and calls[-1][2]["json"] == {
@@ -275,3 +278,13 @@ def test_network_error_not_retried(calls):
     with pytest.raises(fs.FeishuError, match="连接飞书失败"):
         fs.request("POST", "/w")
     assert len(calls) == 1
+
+
+def test_timeout_not_retried(calls):
+    # 写操作超时可能已生效，不自动重试
+    def slow(method, path, kw):
+        raise requests.ReadTimeout()
+    calls.handler = slow
+    with pytest.raises(fs.FeishuError, match="超时") as caught:
+        fs.request("POST", "/w")
+    assert caught.value.temporary and len(calls) == 1

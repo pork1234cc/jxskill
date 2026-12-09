@@ -1,5 +1,15 @@
 """飞书扫码创建企业自建应用并开通指定权限。依赖同目录 feishu_registration.py、requests、segno，不依赖 lark-oapi。
 
+调用方式：
+- create_app / create_standard_app 会一直阻塞到用户扫码确认、取消或二维码过期（最长约 3600 秒），
+  必须放后台线程，不能在界面线程或接口请求线程里直接调。
+- 取消：传 cancel_event，界面上“取消”时 set()，轮询等待会立即结束并抛 RegisterError（code="abort"）。
+- 运行期间会临时替换 feishu_registration 模块级的 requests（direct=True 时改为直连），结束后恢复；
+  同一进程同一时刻只能运行一个，调用方要自己加锁或禁用按钮防止重复点击。
+- 只支持飞书国内版：Lark 国际版账号扫码时注册流程会切到 larksuite 域名并返回 brand="lark"，
+  但 feishu_api、feishu_bot、feishu_ws 的接口地址固定国内（open.feishu.cn），这样建出的应用用不了；
+  brand 不是 "feishu" 时应提示用户改用飞书国内版账号。
+
 踩坑（2026-11-26 实测）：
 - 应用类型固定 PersonalAgent；不指定权限用默认机器人模板，scopes 用最小模板；权限扫码后立即生效，不用发布。
 - 权限名飞书不校验，写错会被静默忽略，只能实测确认。
@@ -9,7 +19,7 @@
 - 二维码有效期以 expire_in 为准（实测 3600 秒，文档写 10 分钟）。
 - 默认没有 tenant:tenant:readonly，查不到 tenant_key。
 - open_id 按应用区分，换应用后旧 open_id 不能用。
-- 注册请求用全局 requests 会走系统代理，已替换为直连；同一时刻只运行一个 create_app。
+- 注册请求用全局 requests 会走系统代理，已替换为直连（见上“调用方式”，同一时刻只运行一个 create_app）。
 - 页面图标样式（stroke-width、round 线帽）会把 qr_svg 画坏，容器内设回 stroke-width:1、butt、miter 并给定宽高。
 - 扫码注册协议摘自 lark-oapi 1.9.0（feishu_registration.py），导入整个 SDK 约 100MB、耗时 20 秒（2026-12-04）。
 """

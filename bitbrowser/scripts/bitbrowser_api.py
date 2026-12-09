@@ -3,7 +3,13 @@
 踩坑：
 - 列表、详情接口经比特云端，响应 1～30 秒；msg 含“timeout of 30000ms exceeded”是一时忙，可重试。
 - 打开窗口超时给 60 秒，且不幂等不能自动重试；超时也可能已打开，调用方在 finally 里关闭。
-- 关闭是异步的，关后马上重开报“正在关闭”，close_window 默认等进程退出。
+- open_window 返回接口的整个 data，CDP 地址在 data["ws"]：Playwright 用 p.chromium.connect_over_cdp(data["ws"])。
+- 关闭是异步的，关后马上重开报“正在关闭”，close_window 默认等进程退出；等 wait_timeout（默认 5 秒）仍在运行会抛
+  BitBrowserError。在 finally 里关闭时这个异常会盖掉 try 里的原异常，要用 try/except 包住只记日志，
+  或传 wait=False。
+- 业务失败（success=false）的接口原因存在 BitBrowserError.api_msg，plain_failure 会整理后给使用者看。
+- 不可恢复、调用前要先问用户的：delete_window、delete_windows、delete_group、update_windows_proxy(…, "noproxy")
+  清空代理、update_window（未传字段被重置）。
 - 多窗口并发打开会 429 或超时，调用之间错开 1～1.5 秒。
 - 本地 API 不能走系统代理（Clash 等），trust_env 已关闭。
 - 窗口列表慢，只在设置页勾选时调用，运行中按窗口 ID 操作。
@@ -27,8 +33,15 @@ MAX_PAGES = 1000
 _base_url = DEFAULT_URL
 
 
+PLAIN_MSG_MAX = 80
+
+
 class BitBrowserError(RuntimeError):
-    pass
+
+    def __init__(self, message: str, api_msg: str = ""):
+        super().__init__(message)
+        # 接口返回 success=false 时的原因原文；网络、HTTP、格式错误时为空
+        self.api_msg = api_msg
 
 
 def plain_failure(exc: BitBrowserError, fallback: str = "连接不上，请确认比特浏览器已登录、地址填写正确") -> str:
@@ -40,6 +53,14 @@ def plain_failure(exc: BitBrowserError, fallback: str = "连接不上，请确�
         return "连接不上，请确认比特浏览器已打开、地址填写正确"
     if isinstance(cause, requests.HTTPError) and getattr(cause.response, "status_code", None) == 429:
         return "比特浏览器正忙，请稍后再试"
+    api_msg = " ".join(getattr(exc, "api_msg", "").split())
+    if api_msg:
+        # 业务失败（窗口不存在、未登录等）：接口原因比“连接不上”更有用
+        if "timeout" in api_msg.lower():
+            return "比特浏览器正忙，请稍后再试"
+        if len(api_msg) > PLAIN_MSG_MAX:
+            api_msg = api_msg[:PLAIN_MSG_MAX] + "…"
+        return f"比特浏览器提示：{api_msg}"
     return fallback
 
 
@@ -77,8 +98,8 @@ def _post(path: str, body: dict[str, Any] | None = None, timeout: float = DEFAUL
     if not isinstance(result, dict):
         raise BitBrowserError(f"比特浏览器返回格式异常：{path}")
     if result.get("success") is not True:
-        msg = result.get("msg") or result.get("message") or "未提供原因"
-        raise BitBrowserError(f"比特浏览器返回失败：{path}：{msg}")
+        msg = str(result.get("msg") or result.get("message") or "")
+        raise BitBrowserError(f"比特浏览器返回失败：{path}：{msg or '未提供原因'}", api_msg=msg)
     return result.get("data")
 
 
@@ -168,6 +189,9 @@ def close_window(window_id: str, wait: bool = True, wait_timeout: float = 5) -> 
     raise BitBrowserError(f"窗口关闭后 {wait_timeout:g} 秒仍在运行，请检查比特浏览器")
 
 
+# 待核实：读 cookie 用 browserId、写 cookie 用 id + cookie，两个接口的参数名不一致。
+# 公开渠道没查到比特浏览器 Local API 对这两个接口参数的说明（2026-12-09），没用真实客户端验证过；
+# 接入时先对一个测试窗口各调一次确认，写入不生效再按官方文档改参数名，改完同步回本 Skill。
 def get_cookies(window_id: str) -> list[dict[str, Any]]:
     data = _post("/browser/cookies/get", {"browserId": window_id})
     return data if isinstance(data, list) else []
@@ -220,9 +244,10 @@ def update_windows_remark(window_ids: list[str], remark: str) -> None:
     _post("/browser/remark/update", {"browserIds": list(window_ids), "remark": remark})
 
 
-def update_windows_proxy(window_ids: list[str], proxy_type: str = "noproxy", host: str = "",
+def update_windows_proxy(window_ids: list[str], proxy_type: str, host: str = "",
                          port: int = 0, username: str = "", password: str = "",
                          proxy_method: int = 2, ip_check_service: str = "") -> None:
+    # proxy_type 必传（noproxy / http / https / socks5 等）；传 noproxy 会清掉这些窗口的代理，不可恢复，先问用户
     if not window_ids:
         raise BitBrowserError("修改代理时窗口 ID 不能为空")
     _post("/browser/proxy/update", {

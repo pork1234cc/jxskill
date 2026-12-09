@@ -1,15 +1,22 @@
-"""飞书开放平台接口：凭证、多维表格、附件、消息、云文档。依赖 requests。
+"""飞书开放平台接口：凭证、多维表格、附件、消息、读云文档文本。依赖 requests。
+
+只支持飞书国内版（接口地址固定 open.feishu.cn），不支持 Lark 国际版。
+
+有副作用、调用前要先问用户的：set_link_share 设 anyone_*（公开到互联网）、transfer_owner、
+add_member、delete_table、delete_record、batch_delete_records、发消息（send_*、webhook_send、update_card），
+清单见 SKILL.md“需用户确认的操作”。
 
 踩坑：
 - 访问别人的多维表格要在表格“…”里把应用加为文档应用，否则 91403/1254302；手动开权限后要发布版本。
 - 应用新建的表格归应用所有，本人看不到，要 add_member；bitable:app 覆盖新建、读写、附件、加协作者。
-- set_link_share 要 docs:permission.setting:write_only，anyone_* 须同时传 external_access=true；
+- set_link_share 要 docs:permission.setting:write_only，默认 tenant_readable；anyone_* 须同时传 external_access=true（已自动带）；
   transfer_owner 要 docs:permission.member:transfer，stay_put=false 移到新所有者“我的空间”根目录，
   old_owner_perm=full_access 应用保留可管理；放在加协作者、改分享之后（2026-12-04 实测）。
 - 转移后可在云盘随意移动，协作者和分享不变；移入知识库后应用可能失去访问权限。
 - 多维表格内数据表不能重名；默认空表 default_table_id 可用 delete_table 删除。
 - 读记录必须翻页；表为空时 items 为 null。
-- 限流与同表写冲突（1254290/1254291 等）是暂时错误，已自动退避重试。
+- 限流与同表写冲突（1254290/1254291 等）是暂时错误，已自动退避重试；
+  响应超时和网络错误不重试，直接抛 FeishuError（temporary=True），写操作超时可能已生效，由调用方决定是否重试。
 - 连续在同一文件夹建文件或转出文件会报 1770036 folder locked（2026-12-04 实测），同样自动退避重试。
 - 日期字段是毫秒时间戳；附件列只能写 file_token；单次上传上限 20MB。
 - upload_media 图片用 parent_type=bitable_image，其他文件用 bitable_file。
@@ -136,6 +143,7 @@ def request(method: str, path: str, *, params: dict | None = None, json: Any = N
             with _session() as http:
                 response = http.request(method, BASE_URL + path, params=params, json=json, data=data,
                                         files=files, headers=headers, timeout=TIMEOUT)
+        # 超时和网络错误不自动重试：写操作超时可能已生效，重试会重复写入
         except requests.Timeout as exc:
             raise FeishuError(f"飞书响应超时：{path}", temporary=True) from exc
         except requests.RequestException as exc:
@@ -458,8 +466,9 @@ def add_member(token: str, open_id: str, perm: str = "full_access", doc_type: st
             json={"member_type": "openid", "member_id": open_id, "perm": perm})
 
 
-def set_link_share(token: str, entity: str = "anyone_editable", doc_type: str = "bitable") -> None:
+def set_link_share(token: str, entity: str = "tenant_readable", doc_type: str = "bitable") -> None:
     # entity：tenant_readable / tenant_editable / anyone_readable / anyone_editable / closed
+    # 默认只在企业内可读；anyone_* 会公开到互联网（拿到链接的人都能看或改），必须先问用户
     body: dict[str, Any] = {"link_share_entity": entity}
     if entity.startswith("anyone_"):
         body["external_access"] = True

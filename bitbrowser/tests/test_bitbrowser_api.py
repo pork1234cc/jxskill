@@ -140,14 +140,21 @@ def test_http_429_and_bad_json(calls):
         bit.ping()
 
 
+FALLBACK = "连接不上，请确认比特浏览器已登录、地址填写正确"
+
+
 @pytest.mark.parametrize("response, message", [
     (requests.ReadTimeout(), "比特浏览器没有响应，请稍后再试"),
     (requests.ConnectTimeout(), "比特浏览器没有响应，请稍后再试"),
     (requests.ConnectionError(), "连接不上，请确认比特浏览器已打开、地址填写正确"),
     (FakeResponse({}, status=429), "比特浏览器正忙，请稍后再试"),
-    (FakeResponse({}, status=500), "连接不上，请确认比特浏览器已登录、地址填写正确"),
-    (FakeResponse(ValueError("bad")), "连接不上，请确认比特浏览器已登录、地址填写正确"),
-    (FakeResponse({"success": False, "msg": "未登录"}), "连接不上，请确认比特浏览器已登录、地址填写正确"),
+    (FakeResponse({}, status=500), FALLBACK),
+    (FakeResponse(ValueError("bad")), FALLBACK),
+    (FakeResponse({"success": False}), FALLBACK),
+    # 接口业务失败：给出整理后的接口原因，不再落到“连接不上”
+    (FakeResponse({"success": False, "msg": "  窗口不存在\n请刷新 "}), "比特浏览器提示：窗口不存在 请刷新"),
+    (FakeResponse({"success": False, "msg": "timeout of 30000ms exceeded"}), "比特浏览器正忙，请稍后再试"),
+    (FakeResponse({"success": False, "msg": "很长" * 100}), "比特浏览器提示：" + "很长" * 40 + "…"),
 ])
 def test_plain_failure_for_users(calls, response, message):
     # 给使用者看的原因：不带接口路径和状态码，按失败类型说清怎么处理。
@@ -159,7 +166,7 @@ def test_plain_failure_for_users(calls, response, message):
     with pytest.raises(bit.BitBrowserError) as caught:
         bit.ping()
     assert bit.plain_failure(caught.value) == message
-    assert bit.plain_failure(caught.value, "读取失败") == (message if "登录" not in message else "读取失败")
+    assert bit.plain_failure(caught.value, "读取失败") == ("读取失败" if message == FALLBACK else message)
 
 
 def test_management_payloads(calls):
@@ -170,7 +177,13 @@ def test_management_payloads(calls):
     assert calls[1][:2] == ("/browser/update/partial", {"name": "n", "ids": ["a"]})
     assert calls[2][1]["proxyType"] == "socks5" and calls[2][1]["ids"] == ["a"]
     with pytest.raises(bit.BitBrowserError):
-        bit.update_windows_proxy([])
+        bit.update_windows_proxy([], "noproxy")
+    # proxy_type 必传：只传窗口 ID 不能清掉代理
+    with pytest.raises(TypeError):
+        bit.update_windows_proxy(["a"])
+    assert len(calls) == 3
+    bit.update_windows_proxy(["a"], "noproxy")
+    assert calls[3][1]["proxyType"] == "noproxy"
 
 
 def test_set_base_url_strips_slash(calls):
