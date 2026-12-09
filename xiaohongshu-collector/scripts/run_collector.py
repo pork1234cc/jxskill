@@ -1,4 +1,4 @@
-"""执行小红书关键词采集、本地保存和可选飞书同步。"""
+"""执行小红书关键词采集，结果与任务状态都保存在本地。"""
 
 from __future__ import annotations
 
@@ -18,8 +18,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import collector as core
-import feishu_bitable as bitable
-import feishu_sync
+import local_tasks
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -241,7 +240,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     collect.add_argument("--min-comments", type=optional_int, default=20)
     collect.add_argument("--sort", choices=sorted(core.SORT_OPTIONS), default="general")
     _add_runtime_arguments(collect)
-    tasks = commands.add_parser("tasks", help="依次执行飞书任务表中的未采集任务")
+    tasks = commands.add_parser("tasks", help="依次执行本地任务表中的未采集任务")
     _add_runtime_arguments(tasks)
     return parser.parse_args(argv)
 
@@ -266,22 +265,6 @@ def config_from_args(args: argparse.Namespace) -> core.CollectorConfig:
         min_comments=args.min_comments,
         sort=args.sort,
     )
-
-
-def prepare_feishu_session(
-    config: core.CollectorConfig,
-) -> tuple[feishu_sync.FeishuSyncSession | None, str]:
-    """配置完整时先补齐字段再创建任务；初始化失败则停止，仅缺配置时使用本地模式。"""
-    try:
-        feishu_config = bitable.FeishuConfig.from_env()
-    except ValueError as exc:
-        return None, f"未写入飞书：{exc}；本次仅保存本地结果。"
-    client = bitable.FeishuBitableClient(feishu_config)
-    client.ensure_collection_fields()
-    try:
-        return feishu_sync.FeishuSyncSession.start(client, config), ""
-    except ValueError as exc:
-        return None, f"飞书任务创建失败：{exc}；本次仍继续保存本地结果。"
 
 
 def maximum_request_attempts(collect_count: int) -> int:
@@ -314,57 +297,86 @@ def print_run_result(result: RunResult) -> None:
             print(f"- {error}", file=sys.stderr, flush=True)
 
 
+def data_root(args: argparse.Namespace) -> Path:
+    """任务表和结构化记录放在素材目录的上一级（默认 projects/03小红书）。"""
+    return Path(args.output_dir).parent
+
+
+def task_file(args: argparse.Namespace) -> local_tasks.TaskFile:
+    return local_tasks.TaskFile(data_root(args) / local_tasks.TASK_FILE_NAME)
+
+
+def finish_status(*, completed: int, has_errors: bool) -> str:
+    """按完成的关键词数和异常决定任务最终状态。"""
+    if completed == 0:
+        return "失败"
+    return "部分成功" if has_errors else "成功"
+
+
+def save_task_notes(
+    args: argparse.Namespace,
+    task_id: str,
+    items: list[local_tasks.TaskNoteRecord],
+) -> str | None:
+    """写入本任务的笔记记录；失败时返回错误说明，不抛出。"""
+    try:
+        saved = local_tasks.save_note_records(data_root(args), task_id, items)
+    except (OSError, ValueError) as exc:
+        return f"笔记记录写入失败：{exc}"
+    print(
+        f"本地记录已更新：任务ID {task_id}，笔记新增 {saved.created}/更新 {saved.updated}。",
+        flush=True,
+    )
+    return None
+
+
 def run_direct(args: argparse.Namespace) -> int:
-    """执行一次用户直接指定关键词的即时采集。"""
-    session: feishu_sync.FeishuSyncSession | None = None
+    """执行一次用户直接指定关键词的即时采集，并在任务表追加一行。"""
+    tasks = task_file(args)
+    task_id = local_tasks.make_task_id()
     try:
         config = config_from_args(args)
         print_run_start(config)
-        session, notice = prepare_feishu_session(config)
-        if notice:
-            print(notice, flush=True)
-        client = TikHubClient(load_token(), args.api_base)
+        token = load_token()
+        tasks.ensure()
+        tasks.append(local_tasks.task_fields(config, task_id))
+    except HANDLED_ERRORS as exc:
+        print(f"执行失败：{exc}", file=sys.stderr, flush=True)
+        return 1
+    try:
+        client = TikHubClient(token, args.api_base)
         result = XiaohongshuRunner(config, client, args.output_dir).run()
     except HANDLED_ERRORS as exc:
-        if session is not None:
-            session.fail()
+        _best_effort_status(tasks, task_id, "失败")
         print(f"执行失败：{exc}", file=sys.stderr, flush=True)
         return 1
     print_run_result(result)
-    return finish_direct_session(session, result)
+    items = [local_tasks.TaskNoteRecord(config.keyword, record) for record in result.records]
+    error = save_task_notes(args, task_id, items)
+    if error:
+        print(error, file=sys.stderr, flush=True)
+    status = finish_status(completed=1, has_errors=bool(result.errors or error))
+    _best_effort_status(tasks, task_id, status)
+    return 1 if error else 0
 
 
-def finish_direct_session(session: feishu_sync.FeishuSyncSession | None, result: RunResult) -> int:
-    """把即时采集结果写入飞书并返回退出码。"""
-    if session is None:
-        return 0
+def _best_effort_status(tasks: local_tasks.TaskFile, task_id: str, status: str) -> None:
+    """更新任务状态；任务表写入失败只提示，不影响已保存的采集结果。"""
     try:
-        synced = session.finish(result.records, has_local_errors=bool(result.errors))
-    except ValueError as exc:
-        print(f"本地采集已保存，但飞书写入失败：{exc}", file=sys.stderr, flush=True)
-        return 1
-    print_sync_result(synced)
-    return 0
-
-
-def print_sync_result(result: feishu_sync.FeishuSyncResult) -> None:
-    """输出一次飞书同步的任务和记录统计。"""
-    print(
-        f"飞书同步完成：任务ID {result.task_id}，"
-        f"笔记新增 {result.notes.created}/更新 {result.notes.updated}。",
-        flush=True,
-    )
+        tasks.set_status(task_id, status)
+    except (OSError, ValueError) as exc:
+        print(f"任务状态更新失败：{exc}", file=sys.stderr, flush=True)
 
 
 def task_records(
     config: core.CollectorConfig,
     result: RunResult,
     shared_records: dict[str, core.LocalNoteRecord],
-) -> list[feishu_sync.TaskNoteRecord]:
-    """合并本关键词新采集和任务缓存复用的飞书记录。"""
-    records = [feishu_sync.TaskNoteRecord(config.keyword, record) for record in result.records]
+) -> list[local_tasks.TaskNoteRecord]:
+    """合并本关键词新采集和任务缓存复用的笔记。"""
+    records = [local_tasks.TaskNoteRecord(config.keyword, record) for record in result.records]
     records.extend(
-        feishu_sync.TaskNoteRecord(config.keyword, shared_records[note_id])
+        local_tasks.TaskNoteRecord(config.keyword, shared_records[note_id])
         for note_id in result.reused_ids
         if note_id in shared_records
     )
@@ -372,15 +384,13 @@ def task_records(
 
 
 def run_task_plan(
-    plan: feishu_sync.PendingTaskPlan,
-    feishu_client: bitable.FeishuBitableClient,
+    plan: local_tasks.PendingTaskPlan,
     token: str,
     args: argparse.Namespace,
-) -> tuple[bool, int]:
-    """顺序执行一条多关键词任务，并返回是否至少完成一个关键词及请求数。"""
-    session = feishu_sync.FeishuSyncSession.attach(feishu_client, plan)
+) -> tuple[str, int, bool]:
+    """顺序执行一条多关键词任务，返回最终状态、请求数和笔记记录是否写入成功。"""
     shared_records: dict[str, core.LocalNoteRecord] = {}
-    collected: list[feishu_sync.TaskNoteRecord] = []
+    collected: list[local_tasks.TaskNoteRecord] = []
     errors: list[str] = []
     completed = 0
     client = TikHubClient(token, args.api_base)
@@ -398,25 +408,29 @@ def run_task_plan(
         collected.extend(task_records(config, result, shared_records))
         errors.extend(f"{config.keyword}：{error}" for error in result.errors)
         print(f"关键词“{config.keyword}”本轮请求 {client.request_attempts - before} 次。", flush=True)
-    if completed == 0:
-        session.fail()
-        return False, client.request_attempts
-    synced = session.finish_task(collected, has_local_errors=bool(errors))
-    print_sync_result(synced)
-    return True, client.request_attempts
+    saved = True
+    if completed:
+        error = save_task_notes(args, plan.task_id, collected)
+        if error:
+            saved = False
+            errors.append(error)
+            print(error, file=sys.stderr, flush=True)
+    status = finish_status(completed=completed, has_errors=bool(errors))
+    return status, client.request_attempts, saved
 
 
 def run_pending_tasks(args: argparse.Namespace) -> int:
-    """读取飞书全部未采集任务并按表中顺序逐条执行。"""
+    """读取本地任务表中全部未采集任务并按表格顺序逐条执行。"""
+    tasks = task_file(args)
     try:
-        feishu_client = bitable.FeishuBitableClient(bitable.FeishuConfig.from_env())
-        feishu_client.ensure_collection_fields()
-        pending = feishu_client.list_pending_tasks()
-    except ValueError as exc:
+        if tasks.ensure():
+            print(f"已创建任务表：{tasks.path}", flush=True)
+        pending = tasks.pending()
+    except (OSError, ValueError) as exc:
         print(f"读取采集任务失败：{exc}", file=sys.stderr, flush=True)
         return 1
     if not pending:
-        print("没有采集状态为“未采集”的任务。", flush=True)
+        print(f"没有采集状态为“未采集”的任务：{tasks.path}", flush=True)
         return 0
     try:
         token = load_token()
@@ -425,23 +439,31 @@ def run_pending_tasks(args: argparse.Namespace) -> int:
         return 1
     failed = 0
     total_requests = 0
-    for record in pending:
+    for index, fields in pending:
         try:
-            plan = feishu_sync.pending_task_plan(record)
-            completed, requests = run_task_plan(plan, feishu_client, token, args)
-            total_requests += requests
-            failed += int(not completed)
-        except ValueError as exc:
+            plan = local_tasks.pending_task_plan(fields)
+            tasks.claim(index, fields, plan.task_id)
+        except (OSError, ValueError) as exc:
             failed += 1
-            record_id = str(record.get("record_id") or "")
-            if record_id:
-                try:
-                    feishu_client.update_task_status(record_id, "失败")
-                except ValueError:
-                    pass
-            print(f"任务执行失败：{exc}", file=sys.stderr, flush=True)
+            print(f"任务执行失败（第 {index + 1} 行）：{exc}", file=sys.stderr, flush=True)
+            _mark_row_failed(tasks, index, fields)
+            continue
+        status, requests, saved = run_task_plan(plan, token, args)
+        total_requests += requests
+        failed += int(status == "失败" or not saved)
+        _best_effort_status(tasks, plan.task_id, status)
     print(f"任务队列完成：任务 {len(pending)} 条，TikHub 请求 {total_requests} 次。", flush=True)
     return 1 if failed else 0
+
+
+def _mark_row_failed(tasks: local_tasks.TaskFile, index: int, fields: dict[str, str]) -> None:
+    """任务配置无效时把该行标记为失败，避免下次重复执行。"""
+    task_id = fields.get("任务ID") or local_tasks.make_task_id()
+    try:
+        tasks.claim(index, fields, task_id)
+        tasks.set_status(task_id, "失败")
+    except (OSError, ValueError) as exc:
+        print(f"任务状态更新失败：{exc}", file=sys.stderr, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:

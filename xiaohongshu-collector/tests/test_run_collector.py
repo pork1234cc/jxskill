@@ -1,10 +1,12 @@
 import importlib.util
+import json
 import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import patch
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
@@ -150,73 +152,90 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("metric_logic", vars(args))
         self.assertNotIn("comments_per_note", vars(args))
 
-    def test_missing_feishu_configuration_keeps_local_collection_available(self):
-        config = MODULE.core.CollectorConfig(keyword="词", collect_count=5)
-
-        with patch.object(
-            MODULE.bitable.FeishuConfig,
-            "from_env",
-            side_effect=ValueError("飞书配置缺失：FEISHU_APP_ID"),
-        ):
-            session, message = MODULE.prepare_feishu_session(config)
-
-        self.assertIsNone(session)
-        self.assertIn("未写入飞书", message)
-
-    def test_main_finishes_feishu_session_after_local_collection(self):
+    def local_result(self, *records, errors=()):
         local = MODULE.core.LocalWriteResult(Path("fixtures/结果"), Path("detail.md"), Path("comment.md"), 0, ())
-        result = MODULE.RunResult((), local, 0, 0, 0, 0, 1, "SEARCH_EXHAUSTED", ())
-        session = MagicMock()
-        session.finish.return_value = MODULE.feishu_sync.FeishuSyncResult(
-            "xhs-task-1",
-            MODULE.bitable.UpsertResult(0, 0),
-            MODULE.bitable.UpsertResult(0, 0),
-            "成功",
-        )
+        return MODULE.RunResult(tuple(records), local, 5, len(records), 0, 0, 1, "SEARCH_EXHAUSTED", tuple(errors))
 
-        with patch.object(MODULE, "prepare_feishu_session", return_value=(session, "")):
-            with patch.object(MODULE, "load_token", return_value="token"):
-                with patch.object(MODULE, "TikHubClient"):
-                    with patch.object(MODULE, "XiaohongshuRunner") as runner:
-                        runner.return_value.run.return_value = result
-                        code = MODULE.main(["collect", "词", "--count", "5"])
+    def note_record(self, note_id=NOTE_1):
+        note = MODULE.core.NormalizedNote(
+            note_id=note_id,
+            note_type="image",
+            publish_time=None,
+            likes=150,
+            collects=150,
+            comments=30,
+            shares=1,
+            title="标题",
+            body="正文",
+            topics=(),
+            author_nickname="作者",
+            user_id="user-1",
+            source_url=f"https://www.xiaohongshu.com/explore/{note_id}",
+            raw={},
+        )
+        return MODULE.core.LocalNoteRecord(note, (), {})
+
+    def run_main(self, arguments, result=None, side_effect=None):
+        with (
+            patch.object(MODULE, "load_token", return_value="token"),
+            patch.object(MODULE, "TikHubClient") as tikhub,
+            patch.object(MODULE, "XiaohongshuRunner") as runner,
+        ):
+            tikhub.return_value.request_attempts = 0
+            if side_effect is not None:
+                runner.return_value.run.side_effect = side_effect
+            else:
+                runner.return_value.run.return_value = result
+            code = MODULE.main(arguments)
+        return code, runner
+
+    def test_collect_without_feishu_writes_task_row_and_note_records(self):
+        """未配置任何飞书变量时，即时采集写本地任务行和笔记记录。"""
+        feishu_names = ("FEISHU_APP_ID", "NOTE_TOKEN", "NOTE_WORK", "NOTE_CONTENT")
+        with tempfile.TemporaryDirectory() as temp_value, patch.dict(os.environ, {}, clear=False):
+            for name in feishu_names:
+                os.environ.pop(name, None)
+            root = Path(temp_value)
+            output_dir = root / "01小红书素材"
+            code, _ = self.run_main(
+                ["collect", "词", "--count", "5", "--output-dir", str(output_dir)],
+                self.local_result(self.note_record()),
+            )
+            rows = MODULE.local_tasks.TaskFile(root / "采集任务.md").rows()
+            records_path = root / "_records" / "xiaohongshu.note.jsonl"
+            lines = records_path.read_text(encoding="utf-8").splitlines()
 
         self.assertEqual(code, 0)
-        session.finish.assert_called_once_with(result.records, has_local_errors=False)
+        self.assertEqual([(row["搜索关键词"], row["采集状态"]) for row in rows], [("词", "成功")])
+        record = json.loads(lines[0])
+        self.assertEqual(record["key"], NOTE_1)
+        self.assertEqual(record["fields"]["首次任务ID"], rows[0]["任务ID"])
 
-    def test_direct_mode_initializes_fields_before_creating_task(self):
-        """字段必须在新建任务记录之前准备好。"""
-        config = MODULE.core.CollectorConfig(keyword="词", collect_count=5)
-        client = MagicMock()
-        with (
-            patch.object(MODULE.bitable.FeishuConfig, "from_env"),
-            patch.object(MODULE.bitable, "FeishuBitableClient", return_value=client),
-        ):
-            session, notice = MODULE.prepare_feishu_session(config)
-        self.assertIsNotNone(session)
-        self.assertEqual(notice, "")
-        self.assertEqual(client.method_calls[0], call.ensure_collection_fields())
-        self.assertEqual(client.method_calls[1][0], "create_task")
+    def test_collect_marks_partial_success_and_failure(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            output_dir = Path(temp_value) / "素材"
+            partial, _ = self.run_main(
+                ["collect", "词一", "--count", "5", "--output-dir", str(output_dir)],
+                self.local_result(errors=("素材下载失败",)),
+            )
+            failed, _ = self.run_main(
+                ["collect", "词二", "--count", "5", "--output-dir", str(output_dir)],
+                side_effect=ValueError("TikHub 请求失败"),
+            )
+            rows = MODULE.local_tasks.TaskFile(Path(temp_value) / "采集任务.md").rows()
 
-    def test_initialization_failure_stops_both_modes_before_tikhub(self):
-        """飞书初始化失败时，两个入口均不得继续付费采集或写记录。"""
-        for arguments in (["collect", "词", "--count", "5"], ["tasks"]):
-            with self.subTest(arguments=arguments):
-                client = MagicMock()
-                client.ensure_collection_fields.side_effect = ValueError("标题字段类型不符")
-                with (
-                    patch.object(MODULE.bitable.FeishuConfig, "from_env"),
-                    patch.object(MODULE.bitable, "FeishuBitableClient", return_value=client),
-                    patch.object(MODULE, "load_token") as token,
-                    patch.object(MODULE, "TikHubClient") as tikhub,
-                    patch.object(MODULE, "XiaohongshuRunner") as runner,
-                ):
-                    self.assertEqual(MODULE.main(arguments), 1)
-                token.assert_not_called()
-                tikhub.assert_not_called()
-                runner.assert_not_called()
-                client.create_task.assert_not_called()
-                client.list_pending_tasks.assert_not_called()
+        self.assertEqual((partial, failed), (0, 1))
+        self.assertEqual([row["采集状态"] for row in rows], ["部分成功", "失败"])
+
+    def test_collect_without_token_stops_before_writing_task(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            output_dir = Path(temp_value) / "素材"
+            with patch.object(MODULE, "load_token", side_effect=ValueError("未找到 TIKHUB_API_KEY")):
+                code = MODULE.main(["collect", "词", "--output-dir", str(output_dir)])
+            created = (Path(temp_value) / "采集任务.md").exists()
+
+        self.assertEqual(code, 1)
+        self.assertFalse(created)
 
     def test_shared_task_cache_avoids_duplicate_detail_requests(self):
         config = MODULE.core.CollectorConfig(
@@ -245,84 +264,80 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(second.request_attempts, 1)
         self.assertEqual(second.reused_ids, (NOTE_1,))
 
-    def test_tasks_command_reads_pending_tasks_in_order(self):
-        pending = [
-            {
-                "record_id": "task-record-1",
-                "fields": {
-                    "任务ID": "xhs-task-1",
-                    "搜索关键词": "AI工具#AI编程",
-                    "排序依据": "综合",
-                    "笔记类型": "不限",
-                    "发布时间": "不限",
-                    "采集数量": 5,
-                    "最低点赞数": 100,
-                    "最低收藏数": 100,
-                    "最低评论数": 20,
-                    "采集状态": "未采集",
-                },
-            },
-            {
-                "record_id": "task-record-2",
-                "fields": {
-                    "任务ID": "xhs-task-2",
-                    "搜索关键词": "效率工具",
-                    "排序依据": "最新",
-                    "笔记类型": "视频",
-                    "发布时间": "一周内",
-                    "采集数量": 3,
-                    "最低点赞数": 0,
-                    "最低收藏数": 0,
-                    "最低评论数": 0,
-                    "采集状态": "未采集",
-                },
-            },
-        ]
-        client = MagicMock()
-        client.list_pending_tasks.return_value = pending
-        tikhub_client = MagicMock()
-        tikhub_client.request_attempts = 0
-        session = MagicMock()
-        session.finish_task.return_value = MODULE.feishu_sync.FeishuSyncResult(
-            "xhs-task-1",
-            MODULE.bitable.UpsertResult(0, 0),
-            MODULE.bitable.UpsertResult(0, 0),
-            "成功",
-        )
-        local = MODULE.core.LocalWriteResult(Path("fixtures/结果"), Path("detail.md"), Path("comment.md"), 0, ())
-        result = MODULE.RunResult((), local, 5, 0, 5, 0, 1, "COLLECT_COUNT_REACHED", ())
+    def write_tasks(self, root, *rows):
+        tasks = MODULE.local_tasks.TaskFile(root / "采集任务.md")
+        tasks.ensure()
+        for row in rows:
+            tasks.append(row)
+        return tasks
 
-        with patch.object(MODULE.bitable.FeishuConfig, "from_env"):
-            with patch.object(MODULE.bitable, "FeishuBitableClient", return_value=client):
-                with patch.object(MODULE.feishu_sync.FeishuSyncSession, "attach", return_value=session):
-                    with patch.object(MODULE, "load_token", return_value="token"):
-                        with patch.object(MODULE, "TikHubClient", return_value=tikhub_client):
-                            with patch.object(MODULE, "XiaohongshuRunner") as runner:
-                                runner.return_value.run.return_value = result
-                                code = MODULE.main(["tasks"])
+    def task_row(self, **overrides):
+        row = {
+            "任务ID": "",
+            "搜索关键词": "词",
+            "排序依据": "综合",
+            "笔记类型": "不限",
+            "发布时间": "不限",
+            "采集数量": "5",
+            "最低点赞数": "100",
+            "最低收藏数": "100",
+            "最低评论数": "20",
+            "采集状态": "未采集",
+        }
+        row.update(overrides)
+        return row
+
+    def test_tasks_command_reads_pending_tasks_in_order(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            root = Path(temp_value)
+            tasks = self.write_tasks(
+                root,
+                self.task_row(任务ID="xhs-task-1", 搜索关键词="AI工具#AI编程"),
+                self.task_row(搜索关键词="已完成", 采集状态="成功"),
+                self.task_row(搜索关键词="效率工具", 排序依据="最新", 笔记类型="视频"),
+            )
+            code, runner = self.run_main(
+                ["tasks", "--output-dir", str(root / "素材")],
+                self.local_result(self.note_record()),
+            )
+            rows = tasks.rows()
 
         self.assertEqual(code, 0)
         self.assertEqual(
             [call.args[0].keyword for call in runner.call_args_list],
             ["AI工具", "AI编程", "效率工具"],
         )
-        self.assertEqual(session.finish_task.call_count, 2)
+        self.assertEqual([row["采集状态"] for row in rows], ["成功", "成功", "成功"])
+        self.assertEqual(rows[0]["任务ID"], "xhs-task-1")
+        self.assertTrue(rows[2]["任务ID"].startswith("xhs-"))
 
-    def test_tasks_command_without_pending_tasks_does_not_require_tikhub_token(self):
-        client = MagicMock()
-        client.list_pending_tasks.return_value = []
+    def test_invalid_task_row_is_marked_failed_and_others_continue(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            root = Path(temp_value)
+            tasks = self.write_tasks(root, self.task_row(采集数量="零"), self.task_row())
+            code, runner = self.run_main(
+                ["tasks", "--output-dir", str(root / "素材")],
+                self.local_result(),
+            )
+            rows = tasks.rows()
 
-        with patch.object(MODULE.bitable.FeishuConfig, "from_env"):
-            with patch.object(MODULE.bitable, "FeishuBitableClient", return_value=client):
-                with patch.object(
-                    MODULE,
-                    "load_token",
-                    side_effect=AssertionError("无待采集任务时不应读取 TikHub 密钥"),
-                ):
-                    code = MODULE.main(["tasks"])
+        self.assertEqual(code, 1)
+        self.assertEqual([row["采集状态"] for row in rows], ["失败", "成功"])
+        self.assertEqual(runner.call_count, 1)
+
+    def test_tasks_command_without_pending_tasks_creates_table_and_skips_token(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            root = Path(temp_value)
+            with patch.object(
+                MODULE,
+                "load_token",
+                side_effect=AssertionError("无待采集任务时不应读取 TikHub 密钥"),
+            ):
+                code = MODULE.main(["tasks", "--output-dir", str(root / "素材")])
+            created = (root / "采集任务.md").is_file()
 
         self.assertEqual(code, 0)
-        self.assertEqual(client.method_calls[:2], [call.ensure_collection_fields(), call.list_pending_tasks()])
+        self.assertTrue(created)
 
 
 if __name__ == "__main__":
