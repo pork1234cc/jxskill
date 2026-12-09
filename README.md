@@ -8,7 +8,7 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 
 | 平台 | 用途 | 用到的 Skill | 配置 |
 | --- | --- | --- | --- |
-| [TikHub](https://www.tikhub.io)（[文档](https://docs.tikhub.io)、[获取密钥](https://user.tikhub.io/dashboard/api)） | 小红书、抖音、视频号的搜索、作品和账号数据 | 小红书采集、对标监控、口播逐字稿 | `TIKHUB_API_KEY` |
+| [TikHub](https://user.tikhub.io/register?ref=KjW1mXmL)（[文档](https://docs.tikhub.io)、[获取密钥](https://user.tikhub.io/dashboard/api)） | 小红书、抖音、视频号的搜索、作品和账号数据 | 小红书采集、对标监控、口播逐字稿 | `TIKHUB_API_KEY` |
 | [阿里云百炼](https://bailian.console.aliyun.com/?tab=model)（[Qwen-ASR 文档](https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference)、[获取密钥](https://help.aliyun.com/zh/model-studio/get-api-key)） | `qwen3-asr-flash` 语音转文字 | 对标监控、口播逐字稿 | `DASHSCOPE_API_KEY`、`DASHSCOPE_ASR_WORKSPACE_ID` |
 | [API 易](https://ai.apii.cn) | `gpt-image-2.0-4k` 生图 | 九宫格生图 | `APII_API_KEY` |
 

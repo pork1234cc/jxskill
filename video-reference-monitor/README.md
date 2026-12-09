@@ -123,7 +123,7 @@ DASHSCOPE_ASR_WORKSPACE_ID=your_workspace_id
 
 #### 获取 TikHub API Key
 
-- TikHub 官网：[https://www.tikhub.io](https://www.tikhub.io)
+- TikHub 注册：[https://user.tikhub.io/register?ref=KjW1mXmL](https://user.tikhub.io/register?ref=KjW1mXmL)
 - API Key 控制台：[https://user.tikhub.io/dashboard/api](https://user.tikhub.io/dashboard/api)
 - API 文档：[https://docs.tikhub.io](https://docs.tikhub.io)
 
