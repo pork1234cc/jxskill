@@ -22,6 +22,7 @@ projects/
 **/1-对标账号/
 **/2-素材库/
 **/3-对标案例/
+**/_records/
 output/
 nine-grid-output/
 
@@ -29,6 +30,7 @@ nine-grid-output/
 CLAUDE_NOTES.md
 CLAUDE.md
 MIGRATION.md
+/LOCAL_RECORDS_PLAN.md
 **/docs/DESIGN.md
 /video-reference-monitor/小红书笔记-SKILL介绍.md
 

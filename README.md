@@ -10,9 +10,9 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 
 | Skill | 能力 |
 | --- | --- |
-| [xiaohongshu-collector](xiaohongshu-collector/SKILL.md) | 按关键词采集小红书笔记、下载图片或视频，执行飞书待采集任务 |
-| [video-reference-monitor](video-reference-monitor/SKILL.md) | 登记抖音、视频号对标账号，筛选近期作品，提取单条视频文案，可同步飞书 |
-| [video-transcript](video-transcript/SKILL.md) | 提取抖音、视频号、小红书视频的口播逐字稿，支持批量、时间戳、SRT，默认写入飞书多维表格 |
+| [xiaohongshu-collector](xiaohongshu-collector/SKILL.md) | 按关键词采集小红书笔记、下载图片或视频，执行本地任务表里的待采集任务 |
+| [video-reference-monitor](video-reference-monitor/SKILL.md) | 登记抖音、视频号对标账号，筛选近期作品，提取单条视频文案 |
+| [video-transcript](video-transcript/SKILL.md) | 提取抖音、视频号、小红书视频的口播逐字稿，支持批量、时间戳、SRT |
 
 **内容生成**
 
@@ -35,6 +35,8 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 | [desktop-ui](desktop-ui/SKILL.md) | Windows 桌面软件界面方案（pywebview）：设计变量、组件、页面模板、窗口外壳、图标、验收规则 |
 | [project-cleanup](project-cleanup/SKILL.md) | 找出项目里的旧构建、旧安装包、旧备份、日志和缓存，确认后清理 |
 | [ai-fixed-proxy](ai-fixed-proxy/SKILL.md) | 按 VPS Shadowsocks 或静态 SOCKS5 参数生成 Clash Verge Rev 扩展脚本，让 AI 域名走固定出口 |
+
+三个采集 Skill 的结果都保存在本地，不需要飞书等外部账号；除 Markdown 外，还会在各自数据目录的 `_records/` 里追加结构化记录（JSONL，附字段说明），方便导入表格。
 
 前三类里需要运行代码的 Skill 各自带着运行资源，互不导入业务代码。飞书、比特浏览器、AI 调用、桌面界面这几个 Skill 是给开发用的：agent 会把里面的现成文件复制进你的项目再改，不从头重写。
 
@@ -91,12 +93,14 @@ Push-Location .\video-transcript\tools\wechat-decrypt; npm ci; Pop-Location
 | TikHub（采集、监控、逐字稿） | `TIKHUB_API_KEY` |
 | API 易生图（九宫格） | `APII_API_KEY` |
 | Qwen ASR（监控、逐字稿） | `DASHSCOPE_API_KEY`、`DASHSCOPE_ASR_WORKSPACE_ID`，其他参数见模板 |
-| 飞书应用（共用） | `FEISHU_APP_ID`、`FEISHU_APP_SECRET` |
-| 小红书任务表和详情表 | `NOTE_TOKEN`、`NOTE_WORK`、`NOTE_CONTENT`；`NOTE_COMMENT` 仅预留 |
-| 监控存储与表格 | `ARTICLEMONITOR_STORAGE_BACKEND=local` 或 `feishu`，`FEISHU_APP_TOKEN`、`DUIBIAO_TABLE_ID`、`FEISHU_REFERENCE_TABLE_ID` |
-| 逐字稿表格 | `FEISHU_BITABLE_APP_TOKEN`、`FEISHU_BITABLE_TABLE_ID` |
 
-各 Skill 的目标表分开维护，可以共用一个飞书应用。监控默认本地模式；小红书即时采集在飞书配置不全时只存本地；逐字稿默认写飞书，单次跳过加 `--no-feishu`。
+采集结果的位置：
+
+| Skill | 本地结果 |
+| --- | --- |
+| xiaohongshu-collector | `projects/03小红书/`：`采集任务.md`、`_records/`、`01小红书素材/` |
+| video-reference-monitor | 监控 Skill 目录：`1-对标账号/accounts.md`、`2-素材库/`、`3-对标案例/`、`_records/` |
+| video-transcript | `--output` 目录（默认 `output/`）：逐字稿和 `_records/` |
 
 真实采集会产生 TikHub、Qwen 调用费用，正式九宫格生图会产生 API 易费用。真实 `.env`、运行环境、缓存、业务数据和生成结果都被 Git 忽略，不要把凭据填进公开模板。
 
@@ -123,7 +127,7 @@ foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","desktop
 node --test ai-fixed-proxy/tests/extension.test.cjs
 ```
 
-每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。当前共 426 项测试：监控 117、逐字稿 87、小红书 68、飞书 53、AI 26、比特浏览器 22、桌面界面 18、九宫格 15、项目清理 11、代理脚本 9。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
+每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。当前共 391 项测试：监控 104、逐字稿 87、小红书 46、飞书 53、AI 26、比特浏览器 22、桌面界面 18、九宫格 15、项目清理 11、代理脚本 9。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
 
 ## 相关项目
 
