@@ -160,8 +160,10 @@ class XiaohongshuRunner:
         except HANDLED_ERRORS as exc:
             self.errors.append(f"{note_id} 详情失败：{exc}")
             return
-        decision, detail_note = self.state.register_detail(detail_raw)
+        decision, detail_note = self.state.register_detail(detail_raw, expected_id=note_id)
         if decision is not core.GateDecision.PASS:
+            returned = detail_note.note_id or "缺失或不合法"
+            self.errors.append(f"{note_id} 详情 Note ID 与搜索卡片不一致（详情返回：{returned}），未保存")
             return
         detail_note = replace(
             detail_note,
@@ -227,18 +229,39 @@ def optional_int(value: str) -> int | None:
     return None if value.strip().lower() in {"none", "null"} else int(value)
 
 
+def _option_parser(english: set[str], labels: dict[str, str]) -> Any:
+    """生成同时接受英文值和任务表中文标签的参数解析函数（复用 local_tasks 的映射）。"""
+
+    def parse(value: str) -> str:
+        text = value.strip()
+        if text in english:
+            return text
+        if text in labels:
+            return labels[text]
+        allowed = "、".join([*labels, *sorted(english)])
+        raise argparse.ArgumentTypeError(f"只支持：{allowed}")
+
+    return parse
+
+
+note_type_option = _option_parser(core.NOTE_TYPE_OPTIONS, local_tasks.NOTE_TYPE_VALUES)
+sort_option = _option_parser(core.SORT_OPTIONS, local_tasks.SORT_VALUES)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="采集小红书搜索卡片中符合条件的笔记")
     commands = parser.add_subparsers(dest="command", required=True)
     collect = commands.add_parser("collect", help="按指定关键词即时采集")
-    collect.add_argument("keyword", help="搜索关键词")
-    collect.add_argument("--count", type=int, default=core.NORMAL_COLLECT_COUNT, help="读取的搜索卡片数")
-    collect.add_argument("--note-type", choices=sorted(core.NOTE_TYPE_OPTIONS), default="all")
+    collect.add_argument("keyword", help="搜索关键词；多个关键词用半角 # 分隔")
+    collect.add_argument("--count", type=int, default=core.NORMAL_COLLECT_COUNT, help="每个关键词读取的搜索卡片数")
+    collect.add_argument("--note-type", type=note_type_option, default="all", help="不限、视频、图文")
     collect.add_argument("--time-filter", choices=sorted(core.TIME_FILTER_OPTIONS), default="不限")
-    collect.add_argument("--min-likes", type=optional_int, default=100)
-    collect.add_argument("--min-collects", type=optional_int, default=100)
-    collect.add_argument("--min-comments", type=optional_int, default=20)
-    collect.add_argument("--sort", choices=sorted(core.SORT_OPTIONS), default="general")
+    collect.add_argument("--min-likes", type=optional_int, default=100, help="0 或 none 表示不筛选")
+    collect.add_argument("--min-collects", type=optional_int, default=100, help="0 或 none 表示不筛选")
+    collect.add_argument("--min-comments", type=optional_int, default=20, help="0 或 none 表示不筛选")
+    collect.add_argument(
+        "--sort", type=sort_option, default="general", help="综合、最新、最多点赞、最多评论、最多收藏"
+    )
     _add_runtime_arguments(collect)
     tasks = commands.add_parser("tasks", help="依次执行本地任务表中的未采集任务")
     _add_runtime_arguments(tasks)
@@ -251,19 +274,25 @@ def _add_runtime_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--api-base", default=DEFAULT_API_BASE)
 
 
-def config_from_args(args: argparse.Namespace) -> core.CollectorConfig:
-    """把即时采集命令转换为核心配置。"""
+def configs_from_args(args: argparse.Namespace) -> tuple[core.CollectorConfig, ...]:
+    """把即时采集命令按 # 拆分为与任务表一致的逐关键词配置。"""
     if args.command != "collect":
         raise ValueError("只有 collect 命令可以直接生成关键词配置")
-    return core.CollectorConfig(
-        keyword=args.keyword,
-        collect_count=args.count,
-        note_type=args.note_type,
-        time_filter=args.time_filter,
-        min_likes=args.min_likes,
-        min_collects=args.min_collects,
-        min_comments=args.min_comments,
-        sort=args.sort,
+    keywords = local_tasks.split_keywords(args.keyword)
+    if not keywords:
+        raise ValueError("搜索关键词不能为空")
+    return tuple(
+        core.CollectorConfig(
+            keyword=keyword,
+            collect_count=args.count,
+            note_type=args.note_type,
+            time_filter=args.time_filter,
+            min_likes=args.min_likes,
+            min_collects=args.min_collects,
+            min_comments=args.min_comments,
+            sort=args.sort,
+        )
+        for keyword in keywords
     )
 
 
@@ -331,33 +360,26 @@ def save_task_notes(
 
 
 def run_direct(args: argparse.Namespace) -> int:
-    """执行一次用户直接指定关键词的即时采集，并在任务表追加一行。"""
+    """执行一次即时采集：按 # 拆分关键词，在任务表追加一行，再按任务表同一流程顺序执行。
+
+    返回 0：成功或部分成功；返回 1：参数或配置错误、全部关键词失败、笔记记录写入失败。
+    """
     tasks = task_file(args)
     task_id = local_tasks.make_task_id()
     try:
-        config = config_from_args(args)
-        print_run_start(config)
+        configs = configs_from_args(args)
         token = load_token()
         tasks.ensure()
-        tasks.append(local_tasks.task_fields(config, task_id))
+        keywords = "#".join(config.keyword for config in configs)
+        tasks.append(local_tasks.task_fields(configs[0], task_id, keyword=keywords))
     except HANDLED_ERRORS as exc:
         print(f"执行失败：{exc}", file=sys.stderr, flush=True)
         return 1
-    try:
-        client = TikHubClient(token, args.api_base)
-        result = XiaohongshuRunner(config, client, args.output_dir).run()
-    except HANDLED_ERRORS as exc:
-        _best_effort_status(tasks, task_id, "失败")
-        print(f"执行失败：{exc}", file=sys.stderr, flush=True)
-        return 1
-    print_run_result(result)
-    items = [local_tasks.TaskNoteRecord(config.keyword, record) for record in result.records]
-    error = save_task_notes(args, task_id, items)
-    if error:
-        print(error, file=sys.stderr, flush=True)
-    status = finish_status(completed=1, has_errors=bool(result.errors or error))
+    plan = local_tasks.PendingTaskPlan(task_id, configs)
+    status, requests, saved = run_task_plan(plan, token, args)
     _best_effort_status(tasks, task_id, status)
-    return 1 if error else 0
+    print(f"即时采集结束：状态“{status}”，TikHub 请求 {requests} 次。", flush=True)
+    return 1 if status == "失败" or not saved else 0
 
 
 def _best_effort_status(tasks: local_tasks.TaskFile, task_id: str, status: str) -> None:
@@ -426,12 +448,26 @@ def run_pending_tasks(args: argparse.Namespace) -> int:
         if tasks.ensure():
             print(f"已创建任务表：{tasks.path}", flush=True)
         pending = tasks.pending()
+        stuck = tasks.collecting()
     except (OSError, ValueError) as exc:
         print(f"读取采集任务失败：{exc}", file=sys.stderr, flush=True)
         return 1
+    for index, fields in stuck:
+        print(
+            f"提示：第 {index + 1} 条任务“{fields['搜索关键词']}”仍为“采集中”，可能是上次运行被中断，"
+            "本次不处理；如需重跑，请把它的采集状态改回“未采集”。",
+            file=sys.stderr,
+            flush=True,
+        )
     if not pending:
         print(f"没有采集状态为“未采集”的任务：{tasks.path}", flush=True)
         return 0
+    print(f"待执行任务 {len(pending)} 条：", flush=True)
+    for index, fields in pending:
+        print(
+            f"- 第 {index + 1} 条任务“{fields['搜索关键词']}”，每个关键词读取 {fields['采集数量']} 条搜索卡片",
+            flush=True,
+        )
     try:
         token = load_token()
     except ValueError as exc:
@@ -445,7 +481,7 @@ def run_pending_tasks(args: argparse.Namespace) -> int:
             tasks.claim(index, fields, plan.task_id)
         except (OSError, ValueError) as exc:
             failed += 1
-            print(f"任务执行失败（第 {index + 1} 行）：{exc}", file=sys.stderr, flush=True)
+            print(f"任务执行失败（第 {index + 1} 条任务）：{exc}", file=sys.stderr, flush=True)
             _mark_row_failed(tasks, index, fields)
             continue
         status, requests, saved = run_task_plan(plan, token, args)

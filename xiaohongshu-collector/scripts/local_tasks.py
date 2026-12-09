@@ -73,11 +73,17 @@ def make_task_id(now: datetime | None = None) -> str:
     return f"xhs-{timestamp:%Y%m%d%H%M%S}-{uuid4().hex[:8]}"
 
 
-def task_fields(config: core.CollectorConfig, task_id: str, status: str = "采集中") -> dict[str, str]:
-    """把即时采集配置转换为任务表一行。"""
+def task_fields(
+    config: core.CollectorConfig,
+    task_id: str,
+    status: str = "采集中",
+    *,
+    keyword: str | None = None,
+) -> dict[str, str]:
+    """把即时采集配置转换为任务表一行；多关键词时用 keyword 传入以 # 连接的原始关键词。"""
     return {
         "任务ID": task_id,
-        "搜索关键词": config.keyword,
+        "搜索关键词": keyword or config.keyword,
         "排序依据": SORT_LABELS[config.sort],
         "笔记类型": NOTE_TYPE_LABELS[config.note_type],
         "发布时间": config.time_filter,
@@ -170,7 +176,14 @@ class TaskFile:
 
     def pending(self) -> list[tuple[int, dict[str, str]]]:
         """按文件顺序返回采集状态为“未采集”的行号（从 0 起）和字段。"""
-        return [(index, row) for index, row in enumerate(self.rows()) if row["采集状态"] == "未采集"]
+        return self._with_status("未采集")
+
+    def collecting(self) -> list[tuple[int, dict[str, str]]]:
+        """返回仍为“采集中”的行；不在运行中时通常是上次被中断留下的。"""
+        return self._with_status("采集中")
+
+    def _with_status(self, status: str) -> list[tuple[int, dict[str, str]]]:
+        return [(index, row) for index, row in enumerate(self.rows()) if row["采集状态"] == status]
 
     def append(self, fields: dict[str, str]) -> None:
         """在表格末尾追加一行任务。"""

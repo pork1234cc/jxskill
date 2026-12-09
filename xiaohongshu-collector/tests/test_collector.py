@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -336,6 +337,35 @@ class LocalResultWriterTests(unittest.TestCase):
         )
         self.assertEqual(result.media_downloads, 3)
         self.assertEqual(result.run_dir.parts[-2:], ("测试输出", "AI公众号"))
+
+    def test_writer_keeps_existing_detail_when_run_has_no_notes(self):
+        """本次 0 篇时保留该关键词已有的详情文件；有笔记时用本次结果覆盖。"""
+        with tempfile.TemporaryDirectory() as temp_value:
+            config = MODULE.CollectorConfig.preset("AI公众号", "test")
+            writer = MODULE.LocalResultWriter(config, Path(temp_value), downloader=lambda *_: None)
+            first = writer.write(make_local_records()[:1])
+            before = first.detail_path.read_text(encoding="utf-8")
+
+            empty = MODULE.LocalResultWriter(config, Path(temp_value), downloader=lambda *_: None).write([])
+            after_empty = empty.detail_path.read_text(encoding="utf-8")
+
+            MODULE.LocalResultWriter(config, Path(temp_value), downloader=lambda *_: None).write(
+                make_local_records()[1:]
+            )
+            after_new = first.detail_path.read_text(encoding="utf-8")
+
+        self.assertIn("图文正文", before)
+        self.assertEqual(after_empty, before)
+        self.assertIn("视频正文", after_new)
+        self.assertNotIn("图文正文", after_new)
+
+    def test_writer_creates_placeholder_when_keyword_has_no_detail_yet(self):
+        with tempfile.TemporaryDirectory() as temp_value:
+            config = MODULE.CollectorConfig.preset("新词", "test")
+            result = MODULE.LocalResultWriter(config, Path(temp_value)).write([])
+            text = result.detail_path.read_text(encoding="utf-8")
+
+        self.assertIn("（未采集到内容）", text)
 
 
 if __name__ == "__main__":

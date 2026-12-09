@@ -196,10 +196,15 @@ class CollectionState:
         self,
         raw_note: dict[str, Any],
         now: datetime | None = None,
+        expected_id: str | None = None,
     ) -> tuple[GateDecision, NormalizedNote]:
-        """登记已通过搜索 Gate 的详情，不重复执行筛选。"""
+        """登记已通过搜索 Gate 的详情，不重复执行筛选。
+
+        详情 Note ID 不合法、不在已读卡片中，或与请求的 expected_id 不一致时返回 FAIL。
+        """
         note = normalize_note(raw_note)
-        if not note.note_id or note.note_id not in self.scanned_ids:
+        mismatched = expected_id is not None and note.note_id != expected_id
+        if not note.note_id or note.note_id not in self.scanned_ids or mismatched:
             self.detail_filtered += 1
             return GateDecision.FAIL, note
         self.qualified_ids.add(note.note_id)
@@ -554,12 +559,19 @@ class LocalResultWriter:
         self.errors: list[str] = []
 
     def write(self, records: Iterable[LocalNoteRecord]) -> LocalWriteResult:
-        """保存本次全部合格笔记。"""
+        """保存本次全部合格笔记。
+
+        有笔记时用本次结果覆盖该关键词的详情 Markdown；本次 0 篇时保留已有文件，
+        只在文件不存在时写入占位文档。
+        """
         record_list = list(records)
         self.media_dir.mkdir(parents=True, exist_ok=True)
         detail_path = self.details_dir / f"{self.keyword_name}.md"
-        detail_sections = [render_detail_section(record.note, index) for index, record in enumerate(record_list, 1)]
-        write_markdown(detail_path, render_document(f"{self.config.keyword}·小红书笔记详情", detail_sections))
+        if record_list or not detail_path.exists():
+            detail_sections = [
+                render_detail_section(record.note, index) for index, record in enumerate(record_list, 1)
+            ]
+            write_markdown(detail_path, render_document(f"{self.config.keyword}·小红书笔记详情", detail_sections))
         for record in record_list:
             self._write_media(record)
         return LocalWriteResult(

@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -137,11 +138,64 @@ class RunnerTests(unittest.TestCase):
                 "none",
             ]
         )
-        config = MODULE.config_from_args(args)
+        (config,) = MODULE.configs_from_args(args)
         self.assertEqual(config.collect_count, 5)
         self.assertEqual(config.time_filter, "不限")
         self.assertIsNone(config.min_likes)
         self.assertFalse(hasattr(config, "metric_logic"))
+
+    def test_cli_accepts_chinese_labels_for_note_type_and_sort(self):
+        """--note-type、--sort 同时接受任务表使用的中文标签和英文值。"""
+        for note_type, sort, expected in (
+            ("视频", "最多点赞", ("video", "likes")),
+            ("图文", "最新", ("image", "latest")),
+            ("不限", "综合", ("all", "general")),
+            ("video", "collects", ("video", "collects")),
+        ):
+            with self.subTest(note_type=note_type, sort=sort):
+                args = MODULE.parse_args(["collect", "词", "--note-type", note_type, "--sort", sort])
+                (config,) = MODULE.configs_from_args(args)
+                self.assertEqual((config.note_type, config.sort), expected)
+        defaults = MODULE.configs_from_args(MODULE.parse_args(["collect", "词"]))[0]
+        self.assertEqual((defaults.note_type, defaults.sort), ("all", "general"))
+        with patch("sys.stderr"), self.assertRaises(SystemExit):
+            MODULE.parse_args(["collect", "词", "--sort", "随便"])
+
+    def test_collect_args_split_hash_keywords(self):
+        args = MODULE.parse_args(["collect", "AI工具# AI编程 ##AI工具", "--count", "3"])
+
+        configs = MODULE.configs_from_args(args)
+
+        self.assertEqual([item.keyword for item in configs], ["AI工具", "AI编程"])
+        self.assertEqual([item.collect_count for item in configs], [3, 3])
+        with self.assertRaisesRegex(ValueError, "搜索关键词不能为空"):
+            MODULE.configs_from_args(MODULE.parse_args(["collect", " # "]))
+
+    def test_runner_reports_detail_with_mismatched_note_id_as_error(self):
+        """详情 Note ID 不合法或与搜索卡片对不上时计入异常，不进入结果。"""
+
+        class MismatchClient(FakeTikHubClient):
+            def request(self, endpoint, params):
+                if endpoint == "get_image_note_detail":
+                    self.request_attempts += 1
+                    wrong = NOTE_3 if params["note_id"] == NOTE_2 else "invalid-id"
+                    return detail(wrong)
+                return super().request(endpoint, params)
+
+        config = MODULE.core.CollectorConfig(
+            keyword="词",
+            collect_count=3,
+            min_likes=100,
+            min_collects=None,
+            min_comments=None,
+        )
+        local = MODULE.core.LocalWriteResult(Path("fixtures/结果"), Path("detail.md"), None, 0, ())
+        with patch.object(MODULE.core.LocalResultWriter, "write", return_value=local):
+            result = MODULE.XiaohongshuRunner(config, MismatchClient()).run()
+
+        self.assertEqual(result.records, ())
+        self.assertEqual(len(result.errors), 2)
+        self.assertTrue(all("详情 Note ID" in error for error in result.errors))
 
     def test_request_upper_bound_counts_one_search_request_per_twenty_cards(self):
         self.assertEqual(MODULE.maximum_request_attempts(5), 6)
@@ -226,6 +280,22 @@ class RunnerTests(unittest.TestCase):
 
         self.assertEqual((partial, failed), (0, 1))
         self.assertEqual([row["采集状态"] for row in rows], ["部分成功", "失败"])
+
+    def test_collect_runs_hash_keywords_in_order_with_one_task_row(self):
+        """即时采集与任务表一致：按 # 拆分、顺序执行、共用去重缓存、只追加一行任务。"""
+        with tempfile.TemporaryDirectory() as temp_value:
+            root = Path(temp_value)
+            code, runner = self.run_main(
+                ["collect", "AI工具#AI编程#AI工具", "--count", "5", "--output-dir", str(root / "素材")],
+                self.local_result(self.note_record()),
+            )
+            rows = MODULE.local_tasks.TaskFile(root / "采集任务.md").rows()
+
+        self.assertEqual(code, 0)
+        self.assertEqual([call.args[0].keyword for call in runner.call_args_list], ["AI工具", "AI编程"])
+        shared = [call.args[3] for call in runner.call_args_list]
+        self.assertIs(shared[0], shared[1])
+        self.assertEqual([(row["搜索关键词"], row["采集状态"]) for row in rows], [("AI工具#AI编程", "成功")])
 
     def test_collect_without_token_stops_before_writing_task(self):
         with tempfile.TemporaryDirectory() as temp_value:
@@ -338,6 +408,27 @@ class RunnerTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertTrue(created)
+
+    def test_tasks_command_reports_rows_left_in_collecting_state(self):
+        """上次中断停在“采集中”的行不自动重跑，但要提示行号、关键词和恢复方法。"""
+        with tempfile.TemporaryDirectory() as temp_value:
+            root = Path(temp_value)
+            tasks = self.write_tasks(
+                root,
+                self.task_row(任务ID="xhs-done", 搜索关键词="已完成", 采集状态="成功"),
+                self.task_row(任务ID="xhs-stuck", 搜索关键词="中断词", 采集状态="采集中"),
+            )
+            with patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                code, runner = self.run_main(["tasks", "--output-dir", str(root / "素材")], self.local_result())
+            rows = tasks.rows()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.call_count, 0)
+        self.assertEqual(rows[1]["采集状态"], "采集中")
+        message = stderr.getvalue()
+        self.assertIn("第 2 条任务", message)
+        self.assertIn("中断词", message)
+        self.assertIn("未采集", message)
 
 
 if __name__ == "__main__":
