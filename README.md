@@ -1,6 +1,6 @@
 # jxskill
 
-给 Claude Code、Codex 等 AI 编程助手用的中文 Skill 合集：小红书、抖音、视频号的内容采集、对标监控和口播逐字稿，九宫格生图，以及飞书、比特浏览器、AI 调用、桌面界面这类开发常用模块。每个 Skill 都能单独安装。
+给 Claude Code、Codex 等 AI 编程助手用的中文 Skill 合集：小红书、抖音、视频号的内容采集、对标监控和口播逐字稿，九宫格生图，以及飞书、比特浏览器、AI 调用、桌面界面、安卓设备控制、批量任务调度和本地程序执行等开发模块。每个 Skill 都能单独安装。
 
 Agent Skills for Claude Code, Codex and other coding agents, focused on the Chinese creator ecosystem (Xiaohongshu, Douyin, WeChat Channels) plus Feishu/Lark, BitBrowser, LLM text & image generation and a pywebview desktop UI kit. Docs are in Chinese.
 
@@ -42,13 +42,16 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 
 | Skill | 能力 |
 | --- | --- |
+| [android-device](android-device/SKILL.md) | 安卓设备扫描与连接、文件传输、应用检查与安装、媒体索引、控件解析 |
+| [task-scheduler](task-scheduler/SKILL.md) | 单进程并发队列、资源互斥、暂停取消、进度、定时、重试和可选断点记录 |
+| [process-runner](process-runner/SKILL.md) | 执行本地程序，实时读取中文输出，支持超时、取消和进程树清理 |
 | [desktop-ui](desktop-ui/SKILL.md) | Windows 桌面软件界面方案（pywebview）：设计变量、组件、页面模板、窗口外壳、图标、验收规则 |
 | [project-cleanup](project-cleanup/SKILL.md) | 找出项目里的旧构建、旧安装包、旧备份、日志和缓存，确认后清理 |
 | [ai-fixed-proxy](ai-fixed-proxy/SKILL.md) | 按 VPS Shadowsocks 或静态 SOCKS5 参数生成 Clash Verge Rev 扩展脚本，让 AI 域名走固定出口 |
 
 三个采集 Skill 的结果都保存在本地，不需要飞书等外部账号；除 Markdown 外，还会在各自数据目录的 `_records/` 里追加结构化记录（JSONL，附字段说明），方便导入表格。
 
-前三类里需要运行代码的 Skill 各自带着运行资源，互不导入业务代码。飞书、比特浏览器、AI 调用、桌面界面这几个 Skill 是给开发用的：agent 会把里面的现成文件复制进你的项目再改，不从头重写。
+各 Skill 独立携带运行资源。接入开发模块时，Agent 会把需要的源码复制到目标项目，按项目接口调整。安卓、调度和进程模块可分别使用，也可以由宿主把设备序列号作为调度资源键，再将任务的取消状态传给进程执行器。
 
 ## 安装
 
@@ -72,6 +75,9 @@ npx skills add pork1234cc/jxskill --skill video-transcript
 | nine-grid-image-generation | 在 Skill 目录 `python -m pip install -r requirements.txt`，参考 `assets/.env.example` 设置 `APII_API_KEY` |
 | ai-fixed-proxy | 向 Agent 提供 VPS Shadowsocks 或 SOCKS5 参数即可，不需要 Python |
 | feishu、bitbrowser、ai-generation、desktop-ui | 不用准备，依赖装在你的项目里（见各 Skill 的 `requirements.txt`） |
+| android-device | Python 3.10+ 和 ADB，使用默认 UI 自动化连接器时再安装目录内 requirements.txt 中的依赖 |
+| task-scheduler | Python 3.10+ 标准库 |
+| process-runner | Python 3.10+，Windows 在宿主环境安装目录内 requirements.txt 中的依赖 |
 | project-cleanup | 任意 Python 3.11+，只用标准库 |
 
 ## 克隆仓库，共用运行环境
@@ -129,15 +135,15 @@ Push-Location .\video-transcript\tools\wechat-decrypt; npm ci; Pop-Location
 ## 开发与验证
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install pytest -r .\feishu\requirements.txt -r .\desktop-ui\requirements.txt
+.\.venv\Scripts\python.exe -m pip install pytest -r .\feishu\requirements.txt -r .\desktop-ui\requirements.txt -r .\process-runner\requirements.txt
 .\.venv\Scripts\python.exe -m unittest discover -s video-reference-monitor/tests
 .\.venv\Scripts\python.exe -m unittest discover -s xiaohongshu-collector/tests
 .\.venv\Scripts\python.exe -m unittest discover -s nine-grid-image-generation/tests
-foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","desktop-ui","project-cleanup") { .\.venv\Scripts\python.exe -m pytest -q $s/tests }
+foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","desktop-ui","project-cleanup","android-device","task-scheduler","process-runner") { .\.venv\Scripts\python.exe -m pytest -q $s/tests }
 node --test ai-fixed-proxy/tests/extension.test.cjs
 ```
 
-每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。当前共 433 项测试：监控 106、逐字稿 94、小红书 53、飞书 54、AI 27、比特浏览器 25、桌面界面 18、九宫格 18、项目清理 25、代理脚本 13。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
+每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。安卓模块的测试使用模拟设备，进程模块的测试会启动短时本地进程。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
 
 ## 相关项目
 

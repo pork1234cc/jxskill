@@ -1,0 +1,4 @@
+interface:
+  display_name: "本地程序执行"
+  short_description: "在 Python 项目运行外部命令，处理实时输出、超时和进程树退出"
+  default_prompt: "使用 $process-runner 给当前项目接入可取消、有超时限制的本地程序执行器。"

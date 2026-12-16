@@ -1,0 +1,4 @@
+interface:
+  display_name: "批量任务调度"
+  short_description: "给 Python 软件接入资源互斥、并发队列、暂停取消和断点记录"
+  default_prompt: "使用 $task-scheduler 给当前项目接入按资源排队、可暂停和取消的批量任务。"
