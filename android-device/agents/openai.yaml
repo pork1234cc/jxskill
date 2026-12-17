@@ -1,4 +1,4 @@
 interface:
   display_name: "安卓设备控制"
-  short_description: "在 Python 项目接入 ADB 多设备管理、文件传输和控件读取"
-  default_prompt: "使用 $android-device 为当前项目接入安卓设备扫描和按序列号管理设备。"
+  short_description: "在 Python 项目按手机名称选机，支持删除设备记录后立即重新识别"
+  default_prompt: "使用 $android-device 为当前项目接入按手机名称选机、重名检查和删除设备记录后立即重新识别。"

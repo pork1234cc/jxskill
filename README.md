@@ -43,7 +43,7 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 
 | Skill | 能力 |
 | --- | --- |
-| [android-device](android-device/SKILL.md) | 安卓设备扫描与连接、文件传输、应用检查与安装、媒体索引、控件解析 |
+| [android-device](android-device/SKILL.md) | 按手机名称选机、重名检查、删除设备记录后立即重新识别、ADB 连接、文件传输、应用检查与安装、媒体索引、控件解析 |
 | [task-scheduler](task-scheduler/SKILL.md) | 单进程并发队列、资源互斥、暂停取消、进度、定时、重试和可选断点记录 |
 | [process-runner](process-runner/SKILL.md) | 执行本地程序，实时读取中文输出，支持超时、取消和进程树清理 |
 | [desktop-ui](desktop-ui/SKILL.md) | Windows 桌面软件界面方案（pywebview）：设计变量、组件、页面模板、窗口外壳、图标、验收规则 |
@@ -52,7 +52,7 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 
 三个采集 Skill 的结果都保存在本地，不需要飞书等外部账号；除 Markdown 外，还会在各自数据目录的 `_records/` 里追加结构化记录（JSONL，附字段说明），方便导入表格。
 
-各 Skill 独立携带运行资源。接入开发模块时，Agent 会把需要的源码复制到目标项目，按项目接口调整。安卓、调度和进程模块可分别使用，也可以由宿主把设备序列号作为调度资源键，再将任务的取消状态传给进程执行器。
+各 Skill 独立携带运行资源。接入开发模块时，Agent 会把需要的源码复制到目标项目，按项目接口调整。安卓、调度和进程模块可分别使用，也可以由宿主按手机名称选机，选中后用当前连接的序列号作为调度资源键，再将任务的取消状态传给进程执行器。
 
 ## 安装
 

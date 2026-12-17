@@ -6,6 +6,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -157,10 +158,54 @@ class Android:
     def version(self) -> str:
         return self._run("version").strip()
 
-    def scan(self, *, details: bool = True) -> list[Device]:
-        """先保留完整列表。单机断连或无权限时，不影响其余设备。"""
+    def by_name(self, name: str, *, devices: list[Device] | None = None) -> Device:
+        """按手机端名称精确选择唯一在线设备。批量匹配可共用一次完整扫描。"""
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("请提供手机设备名称")
+        name = name.strip()
+        current = self.scan() if devices is None else devices
+        matches = [d for d in current if d.status == "online" and d.nickname == name]
+        if not matches:
+            raise AdbError(f"未找到名为「{name}」的在线手机，请核对设备名称并重新扫描")
+        if len(matches) != 1:
+            raise AdbError(
+                f"有 {len(matches)} 台在线手机重名「{name}」，请在手机上分别命名后重新扫描"
+            )
+        return matches[0]
+
+    def _phone_name(
+        self, serial: str, props: dict[str, str], model: str
+    ) -> tuple[str, str]:
+        # 部分系统改名后只有“型号-设备名”会更新，其他位置仍保留出厂值。
+        nickname = nickname_from_hostname(props.get("net.hostname", ""), model)
+        if nickname:
+            return nickname, ""
+        warning = ""
+        try:
+            system = self.shell(serial, "settings", "get", "global", "device_name")
+        except AdbError as exc:
+            warning = str(exc)
+            system = ""
+        for value in (system, props.get("persist.sys.device_name", "")):
+            value = value.strip()
+            if not value or value.casefold() in {"null", "unknown", model.casefold()}:
+                continue
+            if len(value.splitlines()) == 1 and not value.startswith(
+                ("Error:", "Exception")
+            ):
+                return value, warning
+        return "", warning
+
+    def scan(
+        self, *, details: bool = True, only_serial: str | None = None
+    ) -> list[Device]:
+        """默认扫描全部设备。重识别时可限定连接，只读取目标手机的属性。"""
+        if only_serial is not None:
+            _serial(only_serial)
         result = []
         for item in parse_devices(self._run("devices", "-l")):
+            if only_serial is not None and item.serial != only_serial:
+                continue
             if self.alias:
                 item = replace(item, alias=self.alias(item.serial) or "")
             if details and item.status == "online":
@@ -170,14 +215,14 @@ class Android:
                         re.findall(r"^\[([^]]+)\]: \[(.*)\]\r?$", raw, re.MULTILINE)
                     )
                     model = props.get("ro.product.model") or item.model
+                    nickname, warning = self._phone_name(item.serial, props, model)
                     item = replace(
                         item,
                         model=model,
                         brand=props.get("ro.product.brand", ""),
                         android=props.get("ro.build.version.release", ""),
-                        nickname=nickname_from_hostname(
-                            props.get("net.hostname", ""), model
-                        ),
+                        nickname=nickname,
+                        warning=warning,
                     )
                 except AdbError as exc:
                     item = replace(item, warning=str(exc))
@@ -301,3 +346,75 @@ class Android:
                 rows.append((int(match[1]), match[2]))
         rows.sort(key=lambda row: row[0], reverse=True)
         return [name for _, name in rows]
+
+
+class DeviceList:
+    """保留设备顺序和离线记录。宿主可接入别名清理和占用检查。"""
+
+    def __init__(
+        self,
+        adb: Android,
+        *,
+        forget: Callable[[str], object] | None = None,
+        busy: Callable[[str], bool] | None = None,
+        installing: Callable[[str], bool] | None = None,
+    ):
+        self._adb = adb
+        self._forget = forget
+        self._busy = busy
+        self._installing = installing
+        self._lock = threading.RLock()
+        self._rows: dict[str, Device] = {}
+        self._removed: set[str] = set()
+
+    @property
+    def devices(self) -> list[Device]:
+        with self._lock:
+            return list(self._rows.values())
+
+    def scan(self) -> list[Device]:
+        """刷新列表，断开的设备保留上次的名称，已删除的设备上线后再加入。"""
+        with self._lock:
+            found = {d.serial: d for d in self._adb.scan()}
+            for serial, old in self._rows.items():
+                if serial not in found:
+                    self._rows[serial] = replace(old, status="offline")
+            for serial, item in found.items():
+                if item.status == "online":
+                    self._removed.discard(serial)
+                elif serial in self._removed:
+                    continue
+                elif serial in self._rows:
+                    item = replace(
+                        self._rows[serial], status=item.status, alias=item.alias
+                    )
+                self._rows[serial] = item
+            return list(self._rows.values())
+
+    def remove(self, device: Device) -> Device | None:
+        """移除已确认的列表项，立即重新识别同一连接。未在线时返回 None。"""
+        with self._lock:
+            serial = device.serial
+            if self._rows.get(serial) is not device:
+                raise AdbError("设备记录已变化，请重新选择")
+            if self._installing and self._installing(serial):
+                raise AdbError("设备正在安装组件，暂不能删除")
+            if self._busy and self._busy(serial):
+                raise AdbError("设备正在执行任务，暂不能删除")
+            if self._forget is not None:
+                self._forget(serial)
+            elif device.alias:
+                raise AdbError("请先配置清除本地别名的回调")
+
+            del self._rows[serial]
+            self._removed.add(serial)
+            try:
+                current = self._adb.scan(only_serial=serial)
+            except AdbError as exc:
+                raise AdbError("设备记录已移除，重新扫描失败，请重试扫描") from exc
+            if not current or current[0].status != "online":
+                return None
+            fresh = current[0]
+            self._removed.discard(serial)
+            self._rows[serial] = fresh
+            return fresh
