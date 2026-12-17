@@ -1,0 +1,6 @@
+# 兼容语音接口、音色管理
+requests>=2.31
+# CosyVoice 语音合成
+websocket-client>=1.9,<2
+# 仅本机 Windows 离线语音需要
+pywin32>=306; sys_platform == "win32"

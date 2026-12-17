@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -138,6 +139,31 @@ def list_windows(group_id: str = "", name: str = "", seq: int | None = None,
     if remark:
         filters["remark"] = remark
     return _list_all("/browser/list", filters)
+
+
+def filter_windows(windows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+    """在已有列表中筛选，数字优先精确匹配序号，无此序号时退回名称包含匹配。"""
+    if not isinstance(query, str):
+        raise TypeError("筛选条件须为字符串")
+    if not query.strip():
+        return list(windows)
+    words = {v.casefold() for v in re.split(r"[,，\s]+", query) if v}
+    if not words:
+        raise ValueError("请提供窗口序号或名称")
+
+    def number(value: Any) -> str:
+        text = str(value)
+        return (text.lstrip("0") or "0") if re.fullmatch(r"[0-9]+", text) else ""
+
+    available = {number(item.get("seq")) for item in windows} - {""}
+    selected = {number(word) for word in words} & available
+    names = [word for word in words if number(word) not in selected]
+    result = []
+    for item in windows:
+        name = str(item.get("name") or "").casefold()
+        if number(item.get("seq")) in selected or any(word in name for word in names):
+            result.append(item)
+    return result
 
 
 def get_window(window_id: str) -> dict[str, Any]:

@@ -25,6 +25,11 @@ description: 在 Python 项目代码里接入飞书开放平台：多维表格�
 3. 凭据（App ID、App Secret、表格 token）放项目的 `.env` 或加密设置，不写进代码。
 4. 对应的测试在本 Skill 的 `tests/`，需要时一起复制改成项目的测试。
 
+## 多维表格预检和回读
+
+- `plan_fields(fields, spec, compatible=...)` 对已经取得的字段清单做本地预检，按列名和类型返回 missing 和 mismatched。spec 与 ensure_fields 相同，可用 `{"列名": {1}}` 指定额外允许的类型。预检不检查选项和格式。执行 ensure_fields 会补缺失列，已有列类型不动。
+- `compare_fields(expected, record["fields"], text_fields=("列名",), attachment_fields=("附件列",))` 比较已回读的数据，只返回不一致的列名。默认比较原值，富文本按显示文字比较，附件按 file_token 和顺序比较。缺列会报告差异，格式不明的附件会报错。两项比较都不发请求，回读有差异时先核实，不自动重写。
+
 ## 阻塞调用
 
 - `create_app`、`create_standard_app`、`create_bot` 会阻塞到用户扫码确认、取消或二维码过期（最长约 3600 秒）：放后台线程；界面“取消”时对传入的 `cancel_event` 调 `set()`；运行时会临时替换 `feishu_registration` 模块级的 `requests`，同一进程同一时刻只运行一个（调用方加锁或禁用按钮）。

@@ -21,6 +21,10 @@ description: 在 Python 项目里调用比特浏览器 Local API：分页列出�
 6. `close_window` 等 5 秒进程仍在运行会抛 `BitBrowserError`。放在 `finally` 里时它会盖掉 `try` 里的原异常：用 `try/except BitBrowserError` 包住只记日志，或传 `wait=False`。
 7. `get_cookies` 用 `browserId`、`set_cookies` 用 `id` + `cookie`，参数名不一致且未核实，用到时先对测试窗口验证（见代码注释）。
 
+## 本地筛选
+
+用 `filter_windows(windows, query)` 筛选已有列表。多个关键词用空白、中英文逗号分隔，命中任一项即可，保留原顺序。数字忽略前导零优先精确匹配序号，没有对应序号时才按原词匹配名称，名称不区分大小写。空白查询返回完整列表。筛选只影响展示，具体操作仍按调用方明确选中的窗口 ID 执行。
+
 ## 需用户确认的操作
 
 下面这些不可恢复。项目代码里由用户的明确操作触发并二次确认；Agent 联调或测试时要调用，先问用户：

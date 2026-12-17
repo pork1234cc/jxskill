@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI 语音合成"
+  short_description: "为 Python 软件接入离线或云端语音、试听、分段缓存与音色管理"
+  default_prompt: "使用 $ai-tts 为当前项目接入可切换引擎的文字转语音、试听和请求预估。"

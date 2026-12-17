@@ -1,6 +1,6 @@
 # jxskill
 
-给 Claude Code、Codex 等 AI 编程助手用的中文 Skill 合集：小红书、抖音、视频号的内容采集、对标监控和口播逐字稿，九宫格生图，以及飞书、比特浏览器、AI 调用、桌面界面、安卓设备控制、批量任务调度和本地程序执行等开发模块。每个 Skill 都能单独安装。
+给 Claude Code、Codex 等 AI 编程助手用的中文 Skill 合集：小红书、抖音、视频号的内容采集、对标监控和口播逐字稿，九宫格生图，以及飞书、比特浏览器、AI 调用、语音合成、桌面界面、安卓设备控制、批量任务调度和本地程序执行等开发模块。每个 Skill 都能单独安装。
 
 Agent Skills for Claude Code, Codex and other coding agents, focused on the Chinese creator ecosystem (Xiaohongshu, Douyin, WeChat Channels) plus Feishu/Lark, BitBrowser, LLM text & image generation and a pywebview desktop UI kit. Docs are in Chinese.
 
@@ -12,7 +12,7 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 | [阿里云百炼](https://bailian.console.aliyun.com/?tab=model)（[Qwen-ASR 文档](https://help.aliyun.com/zh/model-studio/qwen-asr-api-reference)、[获取密钥](https://help.aliyun.com/zh/model-studio/get-api-key)） | `qwen3-asr-flash` 语音转文字 | 对标监控、口播逐字稿 | `DASHSCOPE_API_KEY`、`DASHSCOPE_ASR_WORKSPACE_ID` |
 | [API 易](https://ai.apii.cn) | `gpt-image-2.0-4k` 生图 | 九宫格生图 | `APII_API_KEY` |
 
-三个平台都按调用收费。
+三个平台都按调用收费。语音合成还可用本机 Windows 系统音色，或由接入项目指定兼容语音服务。
 
 ## Skill 一览
 
@@ -29,14 +29,15 @@ Agent Skills for Claude Code, Codex and other coding agents, focused on the Chin
 | Skill | 能力 |
 | --- | --- |
 | [nine-grid-image-generation](nine-grid-image-generation/SKILL.md) | 把主题或九格分镜生成统一风格的总图，检测结构后裁成九张单图 |
+| [ai-tts](ai-tts/SKILL.md) | 通用文字转语音，支持 Windows 本地音色、百炼 CosyVoice 和兼容接口。可试听、预估请求、缓存分段及按授权复刻音色 |
 | [ai-generation](ai-generation/SKILL.md) | 给软件接入 AI 写文案和出图：国内外大模型、本机 Claude Code / Codex、自定义兼容接口，带设置页约定 |
 
 **飞书与浏览器**
 
 | Skill | 能力 |
 | --- | --- |
-| [feishu](feishu/SKILL.md) | 飞书多维表格、消息、云文档，扫码创建应用和机器人，长连接收消息 |
-| [bitbrowser](bitbrowser/SKILL.md) | 比特浏览器 Local API：列窗口、打开关闭、拿 CDP 地址交给 Playwright |
+| [feishu](feishu/SKILL.md) | 飞书多维表格、字段预检与回读比对、消息、云文档，扫码创建应用和机器人，长连接收消息 |
+| [bitbrowser](bitbrowser/SKILL.md) | 比特浏览器 Local API：列窗口、按序号和名称本地筛选、打开关闭、拿 CDP 地址交给 Playwright |
 
 **开发工具**
 
@@ -75,6 +76,7 @@ npx skills add pork1234cc/jxskill --skill video-transcript
 | nine-grid-image-generation | 在 Skill 目录 `python -m pip install -r requirements.txt`，参考 `assets/.env.example` 设置 `APII_API_KEY` |
 | ai-fixed-proxy | 向 Agent 提供 VPS Shadowsocks 或 SOCKS5 参数即可，不需要 Python |
 | feishu、bitbrowser、ai-generation、desktop-ui | 不用准备，依赖装在你的项目里（见各 Skill 的 `requirements.txt`） |
+| ai-tts | Python 3.10+，按引擎选装 [依赖](ai-tts/requirements.txt)。云端凭据和缓存目录由调用方提供，离线合成不需要云端凭据 |
 | android-device | Python 3.10+ 和 ADB，使用默认 UI 自动化连接器时再安装目录内 requirements.txt 中的依赖 |
 | task-scheduler | Python 3.10+ 标准库 |
 | process-runner | Python 3.10+，Windows 在宿主环境安装目录内 requirements.txt 中的依赖 |
@@ -135,15 +137,15 @@ Push-Location .\video-transcript\tools\wechat-decrypt; npm ci; Pop-Location
 ## 开发与验证
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install pytest -r .\feishu\requirements.txt -r .\desktop-ui\requirements.txt -r .\process-runner\requirements.txt
+.\.venv\Scripts\python.exe -m pip install pytest -r .\feishu\requirements.txt -r .\desktop-ui\requirements.txt -r .\process-runner\requirements.txt -r .\ai-tts\requirements.txt
 .\.venv\Scripts\python.exe -m unittest discover -s video-reference-monitor/tests
 .\.venv\Scripts\python.exe -m unittest discover -s xiaohongshu-collector/tests
 .\.venv\Scripts\python.exe -m unittest discover -s nine-grid-image-generation/tests
-foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","desktop-ui","project-cleanup","android-device","task-scheduler","process-runner") { .\.venv\Scripts\python.exe -m pytest -q $s/tests }
+foreach ($s in "video-transcript","feishu","bitbrowser","ai-generation","ai-tts","desktop-ui","project-cleanup","android-device","task-scheduler","process-runner") { .\.venv\Scripts\python.exe -m pytest -q $s/tests }
 node --test ai-fixed-proxy/tests/extension.test.cjs
 ```
 
-每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。安卓模块的测试使用模拟设备，进程模块的测试会启动短时本地进程。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
+每个 Skill 的测试单独跑，不要一次跑全仓库：不同 Skill 里有同名模块。语音测试使用模拟云端响应，Windows 有可用系统音色时还会在内存合成一段音频。安卓模块的测试使用模拟设备，进程模块的测试会启动短时本地进程。监控和逐字稿里真实 Chromium/WASM 的向量测试默认跳过，准备好浏览器后设 `RUN_WECHAT_WASM_TEST=1` 再跑。
 
 ## 相关项目
 

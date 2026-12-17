@@ -8,7 +8,19 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import bitbrowser_api as bit  # noqa: E402
+import bitbrowser_api as bit
+
+
+def test_filter_windows_local():
+    rows = [{"seq": 0, "name": None}, {"seq": "002", "name": "A"},
+            {"seq": 3, "name": "002"}, {"name": "Test 007"}]
+    assert bit.filter_windows(rows, "002，test 0") == [rows[0], rows[1], rows[3]]
+    assert bit.filter_windows(rows, "007") == [rows[3]]
+    assert bit.filter_windows(rows, "2,A") == [rows[1]]
+    assert bit.filter_windows(rows, "") == rows
+    assert bit.filter_windows([], "a") == []
+    with pytest.raises(ValueError):
+        bit.filter_windows(rows, " ,， ")
 
 
 class FakeResponse:

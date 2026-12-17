@@ -168,6 +168,21 @@ def test_local_text_merges_system_and_needs_detect(svc, monkeypatch):
     assert got["prompt"] == "要求\n\n正文" and got["exe"] == Path("C:/x/claude.exe")
 
 
+def test_generate_text_passes_timeout(svc, monkeypatch):
+    # 长文本要放宽超时：传了就转给各通道，不传用通道默认值
+    found = dict(NO_LOCAL, **{"local-claude": {"found": True, "path": "C:/x/claude.exe", "version": "2.1",
+                                               "models": ["opus"], "current": ""}})
+    monkeypatch.setattr(local_cli, "detect", lambda: found)
+    got = {}
+    monkeypatch.setattr(local_cli, "claude_text", lambda exe, prompt, model, **kw: got.update(kw) or "好")
+    svc.generate_text("p", conf=svc.resolve("text", {"provider": "local-claude"}), timeout=600)
+    assert got == {"timeout": 600}
+    got.clear()
+    monkeypatch.setattr(http_api, "openai_text", lambda *a, **kw: got.update(kw) or "好")
+    svc.generate_text("p", conf=svc.resolve("text", {"provider": "deepseek", "key": "k"}))
+    assert "timeout" not in got
+
+
 def test_errors_become_ai_error(svc, monkeypatch):
     def boom(*a, **k):
         raise http_api.ApiError("API Key 不对")
@@ -318,6 +333,28 @@ def test_codex_image_refused(tmp_path, monkeypatch):
     with pytest.raises(local_cli.LocalError, match="工具不可用"):
         local_cli.codex_image(Path("codex.exe"), "p", tmp_path / "x.png")
 
+
+
+def test_image_timeout(svc, monkeypatch):
+    got = {}
+    monkeypatch.setattr(svc, "_local_exe", lambda _: Path("tool"))
+    monkeypatch.setattr(local_cli, "codex_image", lambda *args, **kw: got.update(kw))
+    monkeypatch.setattr(http_api, "openai_image", lambda *args, **kw: got.update(kw))
+    for form in ({"provider": "local-codex"}, {"provider": "glm-img", "key": "k"}):
+        conf = svc.resolve("image", form)
+        got.clear()
+        svc.generate_image("p", Path("out.png"), conf=conf)
+        assert "timeout" not in got
+        svc.generate_image("p", Path("out.png"), conf=conf, timeout=65)
+        assert got["timeout"] == 65
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True, float("nan"), float("inf")])
+def test_invalid_timeout(svc, timeout):
+    with pytest.raises(AiError, match="超时"):
+        svc.generate_image("p", Path("out.png"), timeout=timeout)
+    with pytest.raises(AiError, match="超时"):
+        svc.generate_text("p", timeout=timeout)
 
 
 def test_builtin_image_size_per_model_and_param(svc, monkeypatch):

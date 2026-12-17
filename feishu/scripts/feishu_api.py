@@ -238,18 +238,61 @@ def create_field(app_token: str, table_id: str, name: str, field_type: int,
     return request("POST", _table(app_token, table_id) + "/fields", json=body).get("field") or {}
 
 
-def ensure_fields(app_token: str, table_id: str,
-                  spec: dict[str, int | tuple[int, dict]]) -> dict[str, list[str]]:
-    existing = {f.get("field_name"): f.get("type") for f in list_fields(app_token, table_id)}
-    created, mismatched = [], []
+def plan_fields(fields: list[dict[str, Any]], spec: dict[str, int | tuple[int, dict]],
+                *, compatible: dict[str, set[int]] | None = None) -> dict[str, list[str]]:
+    """本地比较字段名和类型，不建列。兼容类型按列显式传入。"""
+    existing = {f["field_name"]: f["type"] for f in fields}
+    missing, mismatched = [], []
     for name, value in spec.items():
-        field_type, prop = value if isinstance(value, tuple) else (value, None)
+        expected = value[0] if isinstance(value, tuple) else value
         if name not in existing:
-            create_field(app_token, table_id, name, field_type, prop)
-            created.append(name)
-        elif existing[name] != field_type:
+            missing.append(name)
+        elif existing[name] != expected and existing[name] not in (compatible or {}).get(name, set()):
             mismatched.append(name)
-    return {"created": created, "mismatched": mismatched}
+    return {"missing": missing, "mismatched": mismatched}
+
+
+def ensure_fields(app_token: str, table_id: str,
+                  spec: dict[str, int | tuple[int, dict]], *,
+                  compatible: dict[str, set[int]] | None = None) -> dict[str, list[str]]:
+    plan = plan_fields(list_fields(app_token, table_id), spec, compatible=compatible)
+    for name in plan["missing"]:
+        value = spec[name]
+        field_type, prop = value if isinstance(value, tuple) else (value, None)
+        create_field(app_token, table_id, name, field_type, prop)
+    return {"created": plan["missing"], "mismatched": plan["mismatched"]}
+
+
+def compare_fields(expected: dict[str, Any], actual: dict[str, Any], *,
+                   text_fields: tuple[str, ...] = (),
+                   attachment_fields: tuple[str, ...] = ()) -> list[str]:
+    """只返回期望写入但未匹配的字段名。附件按标识和顺序比较，不返回内容。"""
+    if set(text_fields) & set(attachment_fields):
+        raise ValueError("同一列不能同时按文本和附件比较")
+
+    def tokens(items):
+        if not isinstance(items, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("file_token"), str)
+            or not item["file_token"].strip() for item in items
+        ):
+            raise ValueError("附件应为含 file_token 的列表")
+        return [item["file_token"] for item in items]
+
+    differences = []
+    for name, wanted in expected.items():
+        if name not in actual:
+            differences.append(name)
+            continue
+        value = actual[name]
+        if name in attachment_fields:
+            match = tokens(wanted) == tokens(value)
+        elif name in text_fields:
+            match = field_text(wanted) == field_text(value)
+        else:
+            match = wanted == value and isinstance(wanted, bool) == isinstance(value, bool)
+        if not match:
+            differences.append(name)
+    return differences
 
 
 def list_records(app_token: str, table_id: str, filter: dict | None = None,

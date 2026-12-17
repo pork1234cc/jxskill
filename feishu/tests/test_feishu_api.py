@@ -11,7 +11,27 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import feishu_api as fs  # noqa: E402
+import feishu_api as fs
+
+
+def test_plan_fields_without_write():
+    fields = [{"field_name": "A", "type": 1}, {"field_name": "B", "type": 2}]
+    spec = {"A": 5, "B": 1, "C": (3, {"options": []})}
+    assert fs.plan_fields(fields, spec) == {"missing": ["C"], "mismatched": ["A", "B"]}
+    assert fs.plan_fields(fields, spec, compatible={"A": {1}})["mismatched"] == ["B"]
+    assert fs.plan_fields([], {}) == {"missing": [], "mismatched": []}
+
+
+def test_compare_fields():
+    wanted = {"A": "你好", "B": [{"file_token": "one"}], "C": 0, "D": None}
+    actual = {"A": [{"type": "text", "text": "你好"}],
+              "B": [{"file_token": "one", "size": 100}], "C": False, "extra": 1}
+    assert fs.compare_fields(wanted, actual, text_fields=("A",), attachment_fields=("B",)) == ["C", "D"]
+    actual["B"][0]["file_token"] = "two"
+    assert fs.compare_fields({"B": wanted["B"]}, actual, attachment_fields=("B",)) == ["B"]
+    with pytest.raises(ValueError):
+        fs.compare_fields({"B": [{}]}, actual, attachment_fields=("B",))
+    assert fs.compare_fields({}, {}) == []
 
 
 class FakeResponse:

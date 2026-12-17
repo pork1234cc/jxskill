@@ -1,4 +1,4 @@
-"""AI 统一入口：读设置 → 按所选服务商调云端接口或本机工具。业务（笔记创作等）只用 generate_text / generate_image。
+"""AI 统一入口：读设置 → 按所选服务商调云端接口或本机工具。调用方使用 generate_text / generate_image。
 
 设置对象 settings 要有 get(key) 和 update(dict)，存下面四项（接入方法见 references/guide.md）：
 - ai_text / ai_image：{"provider": 服务商 id, "models": {服务商 id: 模型}}，换服务商后各自的模型还在
@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from dataclasses import dataclass
@@ -33,6 +34,14 @@ DETECT_TTL = 600  # 本机检测结果缓存 10 分钟；设置页“重新检�
 
 class AiError(Exception):
     """给用户看的失败原因"""
+
+
+def _wait_options(timeout: float | None) -> dict[str, float]:
+    if timeout is None:
+        return {}
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
+        raise AiError("超时秒数必须为正有限数")
+    return {"timeout": timeout}
 
 
 @dataclass
@@ -203,30 +212,36 @@ class AiService:
 
     # ---------------- 调用 ----------------
 
-    def generate_text(self, prompt: str, system: str = "", conf: Conf | None = None) -> str:
+    def generate_text(self, prompt: str, system: str = "", conf: Conf | None = None,
+                      timeout: float | None = None) -> str:
+        """timeout：秒，长文本可按需放宽；不给用各通道的默认值"""
         conf = conf or self.resolve("text")
+        wait = _wait_options(timeout)
         try:
             if conf.kind == "local":
                 exe = self._local_exe(conf.provider)
                 # 本机工具没有单独的系统提示词参数可安全传入，要求拼在正文前面
                 full = (system.strip() + "\n\n" + prompt) if system.strip() else prompt
                 if conf.provider == "local-claude":
-                    return local_cli.claude_text(exe, full, conf.model)
-                return local_cli.codex_text(exe, full, conf.model)
+                    return local_cli.claude_text(exe, full, conf.model, **wait)
+                return local_cli.codex_text(exe, full, conf.model, **wait)
             self._need_key(conf)
             fn = http_api.anthropic_text if conf.protocol == "anthropic" else http_api.openai_text
-            return fn(conf.base_url, conf.key, conf.model, prompt, system, extra=conf.extra)
+            return fn(conf.base_url, conf.key, conf.model, prompt, system, extra=conf.extra, **wait)
         except (http_api.ApiError, local_cli.LocalError) as e:
             raise AiError(str(e)) from None
 
-    def generate_image(self, prompt: str, out_path: Path, size: str = "", conf: Conf | None = None) -> Path:
+    def generate_image(self, prompt: str, out_path: Path, size: str = "", conf: Conf | None = None,
+                       timeout: float | None = None) -> Path:
+        """可选超时只传给生成请求或本地命令，下载图片保留自己的超时。"""
+        wait = _wait_options(timeout)
         conf = conf or self.resolve("image")
         try:
             if conf.kind == "local":
-                return local_cli.codex_image(self._local_exe(conf.provider), prompt, out_path, conf.model)
+                return local_cli.codex_image(self._local_exe(conf.provider), prompt, out_path, conf.model, **wait)
             self._need_key(conf)
             return http_api.openai_image(conf.base_url, conf.key, conf.model, prompt, out_path,
-                                         size=size or conf.size, extra=conf.extra, size_param=conf.size_param)
+                                         size=size or conf.size, extra=conf.extra, size_param=conf.size_param, **wait)
         except (http_api.ApiError, local_cli.LocalError) as e:
             raise AiError(str(e)) from None
 
